@@ -1,0 +1,57 @@
+{
+  "name": "osint-footprint-detector",
+  "productName": "OSINT Digital Footprint Detector",
+  "version": "1.0.0",
+  "description": "Correlate a single seed (username, email, phone, name, Discord ID) into a full digital footprint, with a removal plan and scam/trust signals.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "scan": "electron scripts/cli-scan.js",
+    "verify-sites": "electron scripts/verify-sites.js",
+    "make-icon": "electron scripts/make-icon.js",
+    "dist": "electron-builder --win portable"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "libphonenumber-geo-carrier": "^2.0.0",
+    "libphonenumber-js": "1.12.31"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "OSINT Digital Footprint Detector",
+  "build": {
+    "appId": "local.osint.footprintdetector",
+    "productName": "OSINT Digital Footprint Detector",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "assets/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/libphonenumber-geo-carrier/resources/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "portable": {
+      "artifactName": "OSINT Footprint Detector.exe"
+    }
+  }
+}

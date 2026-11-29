@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>OSINT Digital Footprint Detector</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="2" opacity=".35" />
+            <circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" stroke-width="2" opacity=".7" />
+            <circle cx="16" cy="16" r="3" fill="currentColor" />
+            <path d="M16 2v5M16 25v5M2 16h5M25 16h5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          <div>
+            <div class="brand-name">Footprint</div>
+            <div class="brand-sub">OSINT detector</div>
+          </div>
+        </div>
+        <nav id="nav"></nav>
+        <div class="sidebar-foot" id="sidebar-foot"></div>
+      </aside>
+
+      <main class="main">
+        <header class="scanbar">
+          <div class="seg" id="mode-seg" role="tablist" aria-label="Mode">
+            <button data-mode="audit" class="active" title="Find your own accounts and exposed data so you can remove them">My footprint</button>
+            <button data-mode="safety" title="Check whether a contact looks genuine or like a scammer">Check a contact</button>
+          </div>
+          <div class="seed-wrap">
+            <select id="seed-type" aria-label="Seed type">
+              <option value="auto">Auto-detect</option>
+              <option value="username">Username</option>
+              <option value="email">Email</option>
+              <option value="phone">Phone</option>
+              <option value="name">Real name</option>
+              <option value="discord">Discord ID</option>
+              <option value="domain">Domain</option>
+            </select>
+            <input id="seed" type="text" autocomplete="off" spellcheck="false" placeholder="Username, email, phone, full name or Discord ID" />
+            <span class="chip detected" id="detected" hidden></span>
+          </div>
+          <input id="context" type="text" autocomplete="off" placeholder="Location hint (optional)" />
+          <button id="start" class="btn primary">Scan</button>
+          <button id="stop" class="btn danger" hidden>Stop</button>
+        </header>
+        <div class="progress" id="progress" hidden>
+          <div class="progress-bar"><span id="progress-fill"></span></div>
+          <div class="progress-text" id="progress-text"></div>
+        </div>
+        <div class="seed-error" id="seed-error" hidden></div>
+        <section class="view" id="view"></section>
+      </main>
+    </div>
+
+    <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+    <aside class="drawer" id="drawer" aria-hidden="true"></aside>
+    <div class="modal-backdrop" id="modal" hidden></div>
+    <div class="toast" id="toast" hidden></div>
+
+    <script src="util.js"></script>
+    <script src="graph.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
