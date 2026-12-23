@@ -33,6 +33,10 @@ function basePath(path) {
       const pts = Math.round(28 * (viaC / 100));
       return { pts, text: `Found in web search results for ${path.viaLabel}` };
     }
+    case 'displayname': {
+      const r = path.rarity == null ? 0.5 : path.rarity;
+      return { pts: Math.round((14 + r * 36) * (viaC / 100)), text: `Uses "${path.viaLabel}" as its display name (uniqueness ${Math.round(r * 100)}%)` };
+    }
     case 'username':
     default: {
       const r = path.rarity == null ? 0.5 : path.rarity;
@@ -316,6 +320,15 @@ function globalSignals(inv) {
   if (photoClash.length) {
     const [a, b] = photoClash[0];
     out.push({ level: safety ? 'red' : 'warn', title: 'Same photo used under different names', detail: `${a.site} shows "${a.profile.name}" and ${b.site} shows "${b.profile.name}" with the same picture. ${safety ? 'Scammers often reuse stolen photos.' : 'Someone may be impersonating you. Open both to check.'}` });
+  }
+  // Steam's own trust markers
+  const steam = [...inv.accounts.values()].filter((a) => a.confidence >= 55 && a.profile.flags);
+  for (const a of steam) {
+    const f = a.profile.flags;
+    const who = a.profile.displayName || a.username;
+    if (f.tradeBanned) out.push({ level: 'red', title: 'Steam account is trade-banned', detail: `Steam restricts trading for "${who}", usually after scam reports. Don't trade with it.` });
+    if (f.vacBanned) out.push({ level: safety ? 'warn' : 'info', title: 'Steam account has a cheating ban (VAC)', detail: `"${who}" was banned for cheating in at least one game.` });
+    if (f.limited && safety) out.push({ level: 'warn', title: 'Limited Steam account', detail: `"${who}" has never spent money on Steam. That is normal for new players, and also for throwaway scam accounts.` });
   }
   // The name they gave you vs the names on the accounts tied to them.
   const claimed = [...inv.entities.values()].find((e) => e.type === 'name' && e.depth === 0);

@@ -53,7 +53,12 @@ const DEFAULTS = {
   keys: {},
 };
 
+// Discord has no public profile page for a username, so it only ever appears
+// when another profile mentions it.
+const DISCORD = { name: 'Discord', cat: 'Social', url: 'https://discord.com/app', deleteUrl: 'https://support.discord.com/hc/en-us/articles/212500837' };
+
 function siteTemplate(siteName) {
+  if (siteName === 'Discord') return DISCORD;
   const s = SITES.find((x) => x.name === siteName) || MANUAL_SITES.find((x) => x.name === siteName);
   if (s) return s;
   const p = PLATFORMS.find((x) => x.site === siteName);
@@ -292,6 +297,8 @@ class Investigation extends EventEmitter {
       if (a.method === 'username' && a.url) acc.url = a.url; // prefer a verified URL
       if (a.method === 'username') acc.unverifiable = false;
     }
+    // Details read from the profile itself beat text from a search result.
+    if (acc.paths.length && acc.paths.every((p) => p.method === 'search') && path.method !== 'search' && Object.keys(profile).length) acc.profile = {};
     if (!acc.paths.some((p) => p.method === path.method && p.via === path.via)) acc.paths.push(path);
     mergeProfile(acc.profile, profile);
     if (via) this.edge(via.id, acc.id, methodLabel(path.method));
@@ -335,6 +342,10 @@ class Investigation extends EventEmitter {
         if (d) this.addEntity('domain', d, { from: self, relation: `website on ${acc.site}`, confidence: conf * 0.8 });
       }
     }
+    // Other names this profile goes by (Steam display name and past names)
+    const handle = (n) => /^[a-z0-9_.-]{4,32}$/i.test(n || '') && String(n).toLowerCase() !== String(acc.username).toLowerCase();
+    if (handle(profile.displayName)) this.addEntity('username', profile.displayName, { from: self, relation: `display name on ${acc.site}`, confidence: conf * 0.85 });
+    for (const n of (profile.aliases || []).filter(handle).slice(0, 3)) this.addEntity('username', n, { from: self, relation: `past name on ${acc.site}`, confidence: conf * 0.7 });
     for (const e of profile.emails || []) this.addEntity('email', e, { from: self, relation: `email on ${acc.site}`, confidence: conf * 0.9 });
     if (profile.name && looksLikeFullName(profile.name)) this.addEntity('name', profile.name, { from: self, relation: `name on ${acc.site}`, confidence: conf * 0.85 });
   }
@@ -398,6 +409,7 @@ class Investigation extends EventEmitter {
       // a worker can finish while the other is still adding leads; drain again
       while (this.queue.length && !this.abort.signal.aborted) await Promise.all([pump(), pump()]);
       await this.enrich();
+      while (this.queue.length && !this.abort.signal.aborted) await Promise.all([pump(), pump()]);
       await this.comparePhotos();
       this.finalize();
       // Second wave: leads that looked too weak mid-scan but whose source got
@@ -437,8 +449,12 @@ class Investigation extends EventEmitter {
   // load them to confirm they exist and pick up the name and photo.
   async enrich() {
     const todo = [...this.accounts.values()]
-      .filter((a) => !a.checked && a.username && a.confidence >= 20 && !a.paths.some((p) => p.method === 'username'))
-      .map((a) => ({ a, site: SITES.find((s) => s.name === a.site) }))
+      .filter((a) => !a.checked && a.username && a.confidence >= 20 && !a.paths.some((p) => p.method === 'username' || p.method === 'displayname'))
+      .map((a) => {
+        const site = SITES.find((s) => s.name === a.site);
+        // Steam accounts without a custom URL live under /profiles/<number>
+        return { a, site: site && a.site === 'Steam' && /^\d{17}$/.test(a.username) ? { ...site, url: 'https://steamcommunity.com/profiles/{}' } : site };
+      })
       .filter((x) => x.site)
       .slice(0, 20);
     if (!todo.length || this.abort.signal.aborted) return;
@@ -451,7 +467,9 @@ class Investigation extends EventEmitter {
         if (r.state !== 'found') return;
         a.unverifiable = false;
         const profile = await extractProfile(site, a.username, r, this.ctx);
-        mergeProfile(a.profile, profile);
+        if (a.paths.every((p) => p.method === 'search')) a.profile = { ...a.profile, ...profile };
+        else mergeProfile(a.profile, profile);
+        this.pivotFromProfile(a, profile);
       })
     );
   }
@@ -522,7 +540,7 @@ class Investigation extends EventEmitter {
 }
 
 function methodLabel(m) {
-  return { username: 'same username', email: 'email match', linked: 'linked', search: 'web search', id: 'ID lookup' }[m] || m;
+  return { username: 'same username', email: 'email match', linked: 'linked', search: 'web search', displayname: 'display name', id: 'ID lookup' }[m] || m;
 }
 
 function mergeProfile(into, p) {

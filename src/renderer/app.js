@@ -60,7 +60,7 @@ function toast(msg, ms = 2200) {
   toast._t = setTimeout(() => (t.hidden = true), ms);
 }
 
-const methodChip = (m) => html`<span class="method ${m}">${{ username: 'same username', email: 'email match', linked: 'linked', search: 'web search', id: 'ID lookup' }[m] || m}</span>`;
+const methodChip = (m) => html`<span class="method ${m}">${{ username: 'same username', email: 'email match', linked: 'linked', search: 'web search', displayname: 'display name', id: 'ID lookup' }[m] || m}</span>`;
 const methods = (a) => [...new Set(a.paths.map((p) => p.method))].map(methodChip);
 
 function confBlock(a) {
@@ -456,12 +456,16 @@ function renderDrawer() {
   const entity = (id) => snap.entities.find((e) => e.id === id) || snap.accounts.find((x) => x.id === id);
   const checkId = `acct:${a.key}`;
   const rows = [
+    ['Display name', p.displayName],
+    ['Past names', p.aliases && p.aliases.length ? p.aliases.join(', ') : null],
     ['Name', p.name],
     ['Location', p.location],
     ['Work', p.company],
     ['Joined', p.created ? `${fmtDate(p.created)} (${ago(p.created)})` : null],
     ['Website', p.website ? ext(p.website, p.website) : null],
     ['Emails', p.emails && p.emails.length ? p.emails.join(', ') : null],
+    ['Account ID', p.platformId],
+    ['Status', p.flags ? [p.flags.tradeBanned && 'trade-banned', p.flags.vacBanned && 'VAC ban', p.flags.limited && 'limited account', p.flags.private && 'private profile'].filter(Boolean).join(', ') : null],
     ['Stats', p.stats ? Object.entries(p.stats).filter(([, v]) => v != null).map(([k, v]) => `${v} ${k}`).join(' · ') : null],
   ].filter(([, v]) => v);
 
@@ -486,6 +490,8 @@ function renderDrawer() {
         ${S.snap.opts.mode === 'audit' ? html`<button class="btn sm" data-check="${checkId}">${S.checks[checkId] ? '✓ Handled' : 'Mark as handled'}</button>` : ''}
       </div>
 
+      ${linkedInfo(a, snap)}
+
       <h3 style="margin-top:22px">Why this score</h3>
       <ul class="why-list">${lines.map((l) => html`<li><span class="pts ${l.pts > 0 ? 'pos' : l.pts < 0 ? 'neg' : ''}">${l.pts > 0 ? '+' : ''}${l.pts}</span><span>${l.text}</span></li>`)}</ul>
       <div class="why-total"><span>Total (capped 2–99)</span><span>${total} → ${a.confidence}%</span></div>
@@ -504,6 +510,27 @@ function renderDrawer() {
         <div class="links-row">${reverseImageLinks(avatar).map((l) => html`<button class="btn sm" data-url="${l.url}">${icon('image')}${l.label}</button>`)}</div>` : ''}
     </div>`);
   $('#drawer .drawer-body').scrollTop = keepTop;
+}
+
+// What else this account leads to: other accounts, emails, names, breaches.
+function linkedInfo(a, snap) {
+  const chip = (x) => html`<a class="pill" data-acct="${x.id}">${x.site}${x.username ? ` · ${x.username}` : ''} <span class="muted">${x.confidence}%</span></a>`;
+  const conns = (snap.connections || []).filter((c) => c.a === a.id || c.b === a.id);
+  const leads = snap.entities.filter((e) => e.sources.some((s) => s.from === a.id));
+  const emails = [...new Set([...((a.profile || {}).emails || []), ...leads.filter((e) => e.type === 'email').map((e) => e.value)].map((e) => e.toLowerCase()))];
+  const breaches = snap.breaches.filter((b) => emails.includes(String(b.email).toLowerCase()));
+  const known = new Set([snap.seed, ...(snap.opts.extras || [])].map((s) => String(s.value).toLowerCase()));
+  const canAdd = !S.running && a.username && !/^\d+$/.test(a.username) && !known.has(a.username.toLowerCase());
+  const none = !conns.length && !leads.length && !emails.length;
+  return html`<h3 style="margin-top:22px">Connected to this account</h3>
+    ${conns.slice(0, 12).map((c) => {
+      const o = snap.accounts.find((x) => x.id === (c.a === a.id ? c.b : c.a));
+      return o ? html`<div class="conn">${chip(o)}<span class="small muted">${c.reasons.join(' · ')}</span></div>` : '';
+    })}
+    ${emails.length ? html`<div class="conn"><span class="small muted">Public email</span>${emails.map((e) => html`<span class="pill">${e}</span>`)}${breaches.length ? html`<span class="small">in ${plural(breaches.length, 'breach', 'breaches')}</span>` : ''}</div>` : ''}
+    ${leads.filter((e) => e.type !== 'email').slice(0, 10).map((e) => html`<div class="conn"><span class="pill">${e.value}</span><span class="small muted">${(e.sources.find((s) => s.from === a.id) || {}).relation}${e.status === 'skipped' ? ' · not followed' : ''}</span></div>`)}
+    ${none ? html`<p class="small muted" style="margin:0">This profile doesn't publish an email or any other account.</p>` : ''}
+    ${canAdd ? html`<div class="links-row" style="margin-top:8px"><button class="btn sm" data-same-person="${a.username}">${icon('scan')}Same person: rescan with this name</button></div>` : ''}`;
 }
 
 function reverseImageLinks(url) {
@@ -874,7 +901,7 @@ async function detectLive() {
 
 // ------------------------------------------------------------------ events
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-url],[data-nav],[data-acct],[data-check],[data-band],[data-collapse],[data-mode],[data-export],[data-hist-open],[data-hist-del],[data-close-drawer],[data-close-modal],[data-key-save],[data-key-clear],[data-focus-type]');
+  const t = e.target.closest('[data-url],[data-nav],[data-acct],[data-check],[data-band],[data-collapse],[data-mode],[data-export],[data-hist-open],[data-hist-del],[data-close-drawer],[data-close-modal],[data-key-save],[data-key-clear],[data-focus-type],[data-same-person]');
   if (!t) return;
   const d = t.dataset;
   if (d.url) {
@@ -883,6 +910,11 @@ document.addEventListener('click', async (e) => {
     return api.openExternal(d.url);
   }
   if (d.nav) return go(d.nav);
+  if (d.samePerson) {
+    // "@" marks it as a username even if it looks like a website (name.me)
+    $('#extras').value = [$('#extras').value.trim(), '@' + d.samePerson].filter(Boolean).join(', ');
+    return startScan();
+  }
   if (d.acct) return openDrawer(d.acct);
   if (d.check) {
     S.checks = await api.setCheck(d.check, !S.checks[d.check]);

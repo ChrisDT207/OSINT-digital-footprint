@@ -71,6 +71,8 @@ function parseProfileUrl(raw) {
     const id = m ? m[1] : u.pathname === '/profile.php' && /^\d{5,20}$/.test(u.searchParams.get('id') || '') ? u.searchParams.get('id') : null;
     if (id) return { site: 'Facebook', cat: 'Social', username: id, url: `https://www.facebook.com/profile.php?id=${id}` };
   }
+  const steamId = host === 'steamcommunity.com' && u.pathname.match(/^\/profiles\/(\d{17})\/?$/);
+  if (steamId) return { site: 'Steam', cat: 'Gaming', username: steamId[1], url: `https://steamcommunity.com/profiles/${steamId[1]}` };
   for (const p of PLATFORMS) {
     const hm = host.match(p.host);
     if (!hm) continue;
@@ -106,6 +108,27 @@ function extractUrls(text) {
   const out = new Set();
   for (const m of String(text || '').matchAll(URL_RE)) out.add(m[0].replace(/[.,;:!?]+$/, ''));
   return [...out];
+}
+
+// "Discord: some_name | Steam - other" -> [{ site, username }]. People often
+// write their other handles in a bio as plain text instead of a link.
+const HANDLE_LABELS = {
+  discord: 'Discord', disc: 'Discord', dc: 'Discord', steam: 'Steam', epic: 'Epic Games', 'epic games': 'Epic Games', fortnite: 'Epic Games',
+  xbox: 'Xbox', xbl: 'Xbox', gamertag: 'Xbox', psn: 'PlayStation', playstation: 'PlayStation', twitch: 'Twitch', youtube: 'YouTube', yt: 'YouTube',
+  instagram: 'Instagram', insta: 'Instagram', ig: 'Instagram', twitter: 'X (Twitter)', tiktok: 'TikTok', snapchat: 'Snapchat', telegram: 'Telegram', roblox: 'Roblox', facebook: 'Facebook',
+};
+const NOT_HANDLES = new Set('link links below above here none ask add dm dms join server soon offline online name user username same private bio http https www yes no the and account profile channel stream'.split(' '));
+const HANDLE_RE = new RegExp(`(?:^|[^a-z0-9])(${Object.keys(HANDLE_LABELS).sort((a, b) => b.length - a.length).join('|')})\\s*(?:[:=|]|\\s-\\s|@)\\s*@?([a-z0-9_.-]{3,32})(?:#\\d{4})?(?=\\s*(?:$|[\\n,;|/()•·]|\\s{2}))`, 'gi');
+
+function extractHandles(text) {
+  const out = new Map();
+  for (const m of String(text || '').matchAll(HANDLE_RE)) {
+    const site = HANDLE_LABELS[m[1].toLowerCase()];
+    const username = m[2].replace(/^[.-]+|[.-]+$/g, '');
+    if (username.length < 3 || NOT_HANDLES.has(username.toLowerCase()) || HANDLE_LABELS[username.toLowerCase()]) continue;
+    out.set(`${site}|${username.toLowerCase()}`, { site, username });
+  }
+  return [...out.values()];
 }
 
 function stripHtml(html) {
@@ -218,6 +241,7 @@ module.exports = {
   parseProfileUrl,
   extractEmails,
   extractUrls,
+  extractHandles,
   stripHtml,
   nameTokens,
   splitName,

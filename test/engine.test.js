@@ -87,3 +87,38 @@ test('local scam reporting comes first', () => {
   assert.match(report.items[0].title, /South Africa/);
   assert.equal(new Set(report.items.map((i) => i.id)).size, report.items.length);
 });
+
+test('handles written in a bio are picked up', () => {
+  const { extractHandles } = require('../src/engine/extract');
+  assert.deepEqual(extractHandles('Discord: some_name | Steam: other.name'), [{ site: 'Discord', username: 'some_name' }, { site: 'Steam', username: 'other.name' }]);
+  assert.deepEqual(extractHandles('Join my discord: link below'), []);
+  assert.deepEqual(extractHandles('discord: gaming community for everyone'), []);
+  assert.deepEqual(extractHandles('I love steam trains'), []);
+});
+
+test('Steam search keeps exact display names only', () => {
+  const { parseSearch, parseXml } = require('../src/engine/modules/steam');
+  const row = (href, n) => `<div class="search_row"><a class="searchPersonaName" href="${href}">${n}</a></div>`;
+  const hits = parseSearch(row('https://steamcommunity.com/id/other.name', 'Some_Name') + row('https://steamcommunity.com/id/x', 'some_name2') + row('https://evil.example/id/x', 'some_name'), 'some_name');
+  assert.deepEqual(hits.map((h) => h.id), ['other.name']);
+  const p = parseXml('<profile><steamID64>1</steamID64><steamID><![CDATA[A]]></steamID><tradeBanState>Banned</tradeBanState><vacBanned>0</vacBanned><isLimitedAccount>1</isLimitedAccount><privacyState>public</privacyState></profile>');
+  assert.deepEqual(p.flags, { vacBanned: false, tradeBanned: true, limited: true, private: false });
+});
+
+test('a Steam display name leads to the differently named account', () => {
+  const { Investigation } = require('../src/engine/correlator');
+  const inv = new Investigation({ type: 'username', value: 'console_demo' }, { webSearch: false });
+  const seed = inv.addEntity('username', 'console_demo');
+  inv.addAccount({ site: 'Steam', url: 'https://steamcommunity.com/id/console_demo', username: 'console_demo', via: seed, method: 'username', rarity: 0.86, evidence: [], profile: { displayName: 'oblivion_demo' } });
+  assert.ok(inv.entities.has('username:oblivion_demo'));
+  clearTimeout(inv._emitTimer);
+});
+
+test('Steam join dates without a year are recent, not decades old', () => {
+  const { joinDate } = require('../src/engine/modules/steam');
+  const now = new Date('2026-12-23T00:00:00Z');
+  assert.equal(joinDate('15 October', now), '2026-10-15T00:00:00.000Z');
+  assert.equal(joinDate('October 15', now), '2026-10-15T00:00:00.000Z');
+  assert.equal(joinDate('30 December', now), '2025-12-30T00:00:00.000Z');
+  assert.equal(joinDate('January 22, 2015', now), '2015-01-22T00:00:00.000Z');
+});

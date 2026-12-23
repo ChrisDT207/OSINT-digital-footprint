@@ -197,11 +197,13 @@ const SITES = [
 
   // --------------------------------------------------------------- gaming
   { name: 'Steam', cat: 'Gaming', url: 'https://steamcommunity.com/id/{}', check: 'message',
-    absent: ['The specified profile could not be found', 'error_ctn'], claimed: 'gabelogannewell', extract: 'steam',
+    absent: ['The specified profile could not be found'], busy: ['error_ctn'], claimed: 'gabelogannewell', extract: 'steam',
     deleteUrl: 'https://help.steampowered.com/en/wizard/HelpDeleteAccount' },
   { name: 'Chess.com', cat: 'Gaming', url: 'https://www.chess.com/member/{}', probe: 'https://api.chess.com/pub/player/{}', check: 'json', api: true,
     exists: (j) => j && j.player_id, claimed: 'hikaru', extract: 'chesscom',
     deleteUrl: 'https://www.chess.com/settings/account' },
+  { name: 'Xbox', cat: 'Gaming', url: 'https://www.xboxgamertag.com/search/{}', check: 'status', regex: /^[a-zA-Z][a-zA-Z0-9 ]{2,14}$/, claimed: 'ninja',
+    deleteUrl: 'https://account.microsoft.com/profile' },
   { name: 'Lichess', cat: 'Gaming', url: 'https://lichess.org/@/{}', probe: 'https://lichess.org/api/user/{}', check: 'json', api: true,
     exists: (j) => j && j.id && !j.disabled && !j.closed, claimed: 'thibault', extract: 'lichess',
     deleteUrl: 'https://lichess.org/account/close' },
@@ -231,6 +233,8 @@ const SITES = [
 // Platforms where automated existence checks are unreliable (login walls,
 // bot protection). We still surface them as one-click manual checks.
 const MANUAL_SITES = [
+  { name: 'Epic Games', cat: 'Gaming', url: 'https://fortnitetracker.com/profile/all/{}', deleteUrl: 'https://www.epicgames.com/account/personal' },
+  { name: 'PlayStation', cat: 'Gaming', url: 'https://psnprofiles.com/{}', deleteUrl: 'https://www.playstation.com/account/' },
   { name: 'Reddit', cat: 'Social', url: 'https://www.reddit.com/user/{}', deleteUrl: 'https://www.reddit.com/settings/account' },
   { name: 'Spotify', cat: 'Music', url: 'https://open.spotify.com/user/{}', deleteUrl: 'https://support.spotify.com/article/close-account/' },
   { name: 'Cash App', cat: 'Payments', url: 'https://cash.app/${}', deleteUrl: 'https://cash.app/help/us/en-us/3127-close-your-account' },

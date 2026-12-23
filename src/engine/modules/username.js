@@ -176,6 +176,8 @@ async function scanUsername(entity, ctx) {
     })
   );
 
+  if (!ctx.signal.aborted) await require('./steam').searchPlayers(entity, summary, rarity, ctx).catch((e) => ctx.log(`Steam search failed: ${e.message}`, 'warn'));
+
   // A Threads profile always belongs to the Instagram account with the same
   // handle, so it confirms Instagram even when that check was blocked.
   if (threads && summary.errors.some((e) => e.site === 'Instagram'))
@@ -185,6 +187,7 @@ async function scanUsername(entity, ctx) {
   if (ctx.opts.webSearch && (entity.depth === 0 || entity.confidence >= 90) && !ctx.signal.aborted) {
     const { searchEntity } = require('./search');
     const queries = [`"${username}"`];
+    queries.push(`"${username}" (steam OR discord OR twitch OR xbox OR "epic games")`);
     if (ctx.opts.mode !== 'safety') queries.push(`"${username}" (instagram OR facebook OR tiktok OR linkedin)`);
     if (ctx.opts.mode === 'safety') queries.push(`"${username}" (scam OR scammer OR fraud OR fake)`);
     await searchEntity(entity, queries, [username], ctx);

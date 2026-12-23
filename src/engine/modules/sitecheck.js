@@ -2,7 +2,7 @@
 // Low-level "does <username> exist on <site>?" check, shared by the scanner
 // and scripts/verify-sites.js.
 
-const { request } = require('../http');
+const { request, sleep } = require('../http');
 const { og } = require('./profiles');
 
 function fill(template, username) {
@@ -27,7 +27,7 @@ const BLOCKED = new Set([202, 401, 403, 406, 429, 451, 999, 503, 520, 521, 522, 
  * Returns { state, status, url, finalUrl, reason, text, json }
  * state: 'found' | 'missing' | 'error' | 'skipped'
  */
-async function checkSite(site, username, { signal, timeout = 12000 } = {}) {
+async function checkSite(site, username, { signal, timeout = 12000, retried = false } = {}) {
   if (site.regex && !site.regex.test(username)) {
     return { state: 'skipped', reason: 'username not valid on this site' };
   }
@@ -73,6 +73,12 @@ async function checkSite(site, username, { signal, timeout = 12000 } = {}) {
       if (!ok) return { ...base, state: 'error', reason: `HTTP ${res.status}` };
       const body = res.text || '';
       const absent = (site.absent || []).some((s) => body.includes(s));
+      // A temporary error page says nothing about the account: try once more.
+      if (!absent && (site.busy || []).some((s) => body.includes(s))) {
+        if (retried) return { ...base, state: 'error', reason: 'site returned a temporary error' };
+        await sleep(2500, signal);
+        return checkSite(site, username, { signal, timeout, retried: true });
+      }
       const present = !site.present || site.present.some((s) => body.toLowerCase().includes(fill(s, username).toLowerCase()));
       return { ...base, state: !absent && present ? 'found' : 'missing' };
     }

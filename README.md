@@ -42,6 +42,16 @@ Meta doesn't publish which accounts belong together, so the link is inferred fro
 
 A shared username alone is never enough. Personal Facebook profiles are often hidden from logged-out visitors; those are listed under *Couldn't check*, not reported as missing.
 
+## Accounts with different names
+
+If someone is `name_a` on Discord and `name_b` on Steam, the scan connects them when something public does:
+
+- Steam's player search is checked by **display name**, not only by profile URL, and Steam display names and past names become new leads
+- handles written in a bio ("Discord: name_a") are followed
+- matching photos, names or links tie the accounts together
+
+If nothing public connects them, no tool can find the link legitimately. Open their Discord profile, look under *Connections*, and add what you see to the *Also theirs* box. Private emails are never looked up. Discord, Epic Games and PlayStation have no open username lookup.
+
 ## How correlation works
 
 1. The seed runs through its module (username, email, phone, name, Discord, domain).

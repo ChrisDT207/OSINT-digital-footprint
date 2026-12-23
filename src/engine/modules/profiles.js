@@ -5,7 +5,7 @@
 
 const cheerio = require('cheerio');
 const { getJson } = require('../http');
-const { extractEmails, extractUrls, stripHtml } = require('../extract');
+const { extractEmails, extractUrls, extractHandles, stripHtml } = require('../extract');
 
 const iso = (v) => {
   if (v == null || v === '') return null;
@@ -23,6 +23,7 @@ function clean(p) {
   if (out.bio) {
     out.links = [...new Set([...(out.links || []), ...extractUrls(out.bio)])];
     out.emails = [...new Set([...(out.emails || []), ...extractEmails(out.bio)])];
+    out.linked = [...(out.linked || []), ...extractHandles(out.bio)];
   }
   if (out.website && !/^https?:\/\//i.test(out.website)) out.website = 'https://' + out.website;
   if (out.website) out.links = [...new Set([out.website, ...(out.links || [])])];
@@ -57,6 +58,20 @@ function cleanTitle(title, site, username) {
   const tl = t.toLowerCase().replace(/\s+/g, '');
   if (tl === String(username || '').toLowerCase().replace(/\s+/g, '') || (site0 && tl.includes(site0))) return null;
   return t;
+}
+
+const cleanSteam = ({ summary, ...p }) => clean({ ...p, bio: stripHtml(summary) });
+
+// Emails a GitHub user left in public commits. Only used on your own
+// footprint: it shows you a leak to fix, and isn't for looking up others.
+async function commitEmails(login, ctx) {
+  if (ctx.opts.mode !== 'audit') return [];
+  const headers = ctx.opts.keys.github ? { Authorization: `Bearer ${ctx.opts.keys.github}` } : {};
+  const res = await getJson(`https://api.github.com/search/commits?q=author:${encodeURIComponent(login)}&per_page=30`, { headers, signal: ctx.signal, timeout: ctx.opts.timeout });
+  const found = ((res.json && res.json.items) || [])
+    .filter((i) => i.author && i.author.login && i.author.login.toLowerCase() === login.toLowerCase())
+    .map((i) => String((i.commit && i.commit.author && i.commit.author.email) || '').toLowerCase());
+  return [...new Set(found)].filter((e) => /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(e) && !/noreply/.test(e)).slice(0, 3);
 }
 
 // "104M Followers, 96 Following, 5,063 Posts - ..." -> { followers: '104M', ... }
@@ -128,7 +143,7 @@ const EXTRACTORS = {
     const j = res.json || {};
     return clean({
       name: j.name, bio: j.bio, location: j.location, avatar: j.avatar_url, created: iso(j.created_at),
-      website: j.blog, company: j.company, emails: j.email ? [j.email] : [],
+      website: j.blog, company: j.company, emails: [...new Set([...(j.email ? [j.email.toLowerCase()] : []), ...(j.login ? await commitEmails(j.login, ctx) : [])])],
       linked: j.twitter_username ? [{ site: 'X (Twitter)', username: j.twitter_username }] : [],
       stats: { followers: j.followers, repos: j.public_repos },
     });
@@ -251,13 +266,9 @@ const EXTRACTORS = {
     const o = og(html);
     return clean({ name: cleanTitle(name || o.title, 'Linktree', username), bio: bio || o.description, avatar: o.image, links });
   },
-  async steam({ res }) {
-    const html = res.text || '';
-    const $ = cheerio.load(html.slice(0, 400000));
-    const realName = $('.header_real_name bdi').first().text();
-    const loc = $('.header_real_name').first().text().replace(realName, '').trim();
-    const o = og(html);
-    return clean({ name: realName || null, location: loc || null, bio: o.description, avatar: o.image });
+  async steam({ res }, ctx) {
+    const p = await require('./steam').steamProfile(res.url, ctx);
+    return p ? cleanSteam(p) : {};
   },
   async og({ res, site, username }) {
     const o = og(res.text);
@@ -296,4 +307,4 @@ async function extractProfile(site, username, res, ctx) {
   }
 }
 
-module.exports = { extractProfile, gravatarProfile, og, iso, clean, cleanTitle };
+module.exports = { extractProfile, cleanSteam, gravatarProfile, og, iso, clean, cleanTitle };
