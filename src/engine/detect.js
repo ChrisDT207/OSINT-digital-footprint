@@ -19,7 +19,7 @@ function detectSeed(input) {
     if (u) return { type: 'domain', value: u.hostname.replace(/^www\./, '') };
   }
   if (/^[\p{L}'.-]+(\s+[\p{L}'.-]+){1,3}$/u.test(v)) return { type: 'name', value: v.replace(/\s+/g, ' ') };
-  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(v) && !/^@/.test(v) && /\.(com|net|org|io|dev|me|co|uk|de|blog|xyz|app|info|site|online|shop|store)$/i.test(v))
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(v) && !/^@/.test(v) && /\.(com|net|org|io|dev|me|co|uk|de|blog|xyz|app|info|site|online|shop|store|za|(?:co|com|org|net|ac|gov)\.[a-z]{2})$/i.test(v))
     return { type: 'domain', value: v.toLowerCase() };
   return { type: 'username', value: v.replace(/^@/, '') };
 }
@@ -44,4 +44,20 @@ function validateSeed(type, value) {
   }
 }
 
-module.exports = { detectSeed, validateSeed };
+/**
+ * "jane_d, jane@example.com" -> { seeds: [{ type, value }], error }
+ * Extra identifiers the user already knows belong to the same person.
+ */
+function parseExtras(input, max = 8) {
+  const seeds = [];
+  for (const part of String(input || '').split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean)) {
+    const seed = detectSeed(part);
+    const err = validateSeed(seed.type, seed.value);
+    if (err) return { seeds: [], error: `"${part}": ${err}` };
+    seeds.push({ type: seed.type, value: seed.value });
+  }
+  if (seeds.length > max) return { seeds: [], error: `Add at most ${max} extra identifiers.` };
+  return { seeds, error: null };
+}
+
+module.exports = { detectSeed, validateSeed, parseExtras };

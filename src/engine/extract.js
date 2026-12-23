@@ -6,7 +6,7 @@
 const PLATFORMS = [
   { site: 'X (Twitter)', cat: 'Social', host: /^(?:www\.|mobile\.)?(?:twitter|x)\.com$/, path: /^\/@?([A-Za-z0-9_]{1,15})\/?$/, url: 'https://x.com/{}' },
   { site: 'Instagram', cat: 'Social', host: /^(?:www\.)?instagram\.com$/, path: /^\/([A-Za-z0-9_.]{1,30})\/?$/, url: 'https://www.instagram.com/{}/' },
-  { site: 'Facebook', cat: 'Social', host: /^(?:www\.|m\.|web\.)?facebook\.com$/, path: /^\/([A-Za-z0-9.]{5,50})\/?$/, url: 'https://www.facebook.com/{}' },
+  { site: 'Facebook', cat: 'Social', host: /^(?:www\.|m\.|web\.|[a-z]{2}-[a-z]{2}\.)?facebook\.com$/, path: /^\/([A-Za-z0-9.]{5,50})\/?$/, url: 'https://www.facebook.com/{}' },
   { site: 'TikTok', cat: 'Social', host: /^(?:www\.)?tiktok\.com$/, path: /^\/@([A-Za-z0-9_.]{2,24})\/?$/, url: 'https://www.tiktok.com/@{}' },
   { site: 'Threads', cat: 'Social', host: /^(?:www\.)?threads\.(?:net|com)$/, path: /^\/@([A-Za-z0-9_.]{1,30})\/?$/, url: 'https://www.threads.net/@{}' },
   { site: 'LinkedIn', cat: 'Professional', host: /^(?:[a-z]{2,3}\.)?linkedin\.com$/, path: /^\/in\/([A-Za-z0-9_-]{3,100})\/?$/, url: 'https://www.linkedin.com/in/{}' },
@@ -65,6 +65,12 @@ function parseProfileUrl(raw) {
   const u = safeUrl(String(raw || '').trim());
   if (!u) return null;
   const host = u.hostname.toLowerCase();
+  // Facebook profiles without a custom username are addressed by numeric ID.
+  if (/^(?:[a-z-]+\.)?facebook\.com$/.test(host)) {
+    const m = u.pathname.match(/^\/people\/[^/]+\/(\d{5,20})\/?$/);
+    const id = m ? m[1] : u.pathname === '/profile.php' && /^\d{5,20}$/.test(u.searchParams.get('id') || '') ? u.searchParams.get('id') : null;
+    if (id) return { site: 'Facebook', cat: 'Social', username: id, url: `https://www.facebook.com/profile.php?id=${id}` };
+  }
   for (const p of PLATFORMS) {
     const hm = host.match(p.host);
     if (!hm) continue;
@@ -128,12 +134,24 @@ function nameTokens(name) {
     .filter((t) => t.length >= 2);
 }
 
+// Words that belong to the surname: "du Toit", "van der Merwe", "de la Cruz".
+const PARTICLES = new Set('van der den ter ten von zu du de del della di da dos das la le al el bin ibn mac st'.split(' '));
+
+/** "Jan van der Merwe" -> { first: 'jan', last: 'vandermerwe' } */
+function splitName(name) {
+  const t = nameTokens(name);
+  if (t.length < 2) return { first: t[0] || '', last: '' };
+  let i = t.length - 1;
+  while (i > 1 && PARTICLES.has(t[i - 1])) i--;
+  return { first: t[0], last: t.slice(i).join('') };
+}
+
 // Looks like a person's name (2-4 alphabetic words)?
 function looksLikeFullName(s) {
   const t = String(s || '').trim();
   if (!t || t.length > 60) return false;
   const parts = t.split(/\s+/);
-  return parts.length >= 2 && parts.length <= 4 && parts.every((p) => /^[\p{L}][\p{L}'.-]*$/u.test(p));
+  return parts.length >= 2 && parts.length <= 5 && parts.every((p) => /^[\p{L}][\p{L}'.-]*$/u.test(p));
 }
 
 /** 0..1 similarity between two person names (token overlap, handles initials). */
@@ -202,6 +220,7 @@ module.exports = {
   extractUrls,
   stripHtml,
   nameTokens,
+  splitName,
   nameSimilarity,
   compareNames,
   locationSimilarity,

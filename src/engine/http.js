@@ -55,6 +55,7 @@ async function request(url, opts = {}) {
     signal,
     maxBytes = 1_500_000,
     json: wantJson = false,
+    binary = false, // return the raw bytes as `buffer` instead of text
   } = opts;
 
   return limiter(async () => {
@@ -79,9 +80,11 @@ async function request(url, opts = {}) {
         },
       });
       let text = '';
+      let buffer = null;
       try {
         const buf = await res.arrayBuffer();
-        text = Buffer.from(buf.byteLength > maxBytes ? buf.slice(0, maxBytes) : buf).toString('utf8');
+        if (binary) buffer = buf.byteLength > maxBytes ? null : Buffer.from(buf);
+        else text = Buffer.from(buf.byteLength > maxBytes ? buf.slice(0, maxBytes) : buf).toString('utf8');
       } catch {
         text = '';
       }
@@ -93,6 +96,7 @@ async function request(url, opts = {}) {
         redirected: !!res.redirected || (res.url && res.url !== url),
         headers: res.headers,
         text,
+        buffer,
       };
       Object.defineProperty(out, 'json', {
         get() {
@@ -115,7 +119,7 @@ async function request(url, opts = {}) {
         url,
         text: '',
         json: null,
-        error: aborted ? 'aborted' : err && err.name === 'AbortError' ? 'timeout' : String((err && err.message) || err),
+        error: aborted ? 'aborted' : err && err.name === 'AbortError' ? 'timeout' : /init\["status"\]/.test(err && err.message) ? 'site refused the request' : String((err && err.message) || err),
       };
     } finally {
       clearTimeout(timer);

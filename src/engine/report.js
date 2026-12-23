@@ -37,6 +37,10 @@ function renderHtmlReport(snap, checks = {}) {
 
   const idList = (arr) => (arr && arr.length ? arr.map((x) => `<li>${esc(x.value)} <span class="muted">— ${esc(x.sources.join(', '))}</span></li>`).join('') : '<li class="muted">None found</li>');
 
+  const acct = (id) => accounts.find((a) => a.id === id) || {};
+  const label = (id) => `${esc(acct(id).site)}${acct(id).username ? ` (${esc(acct(id).username)})` : ''}`;
+  const connections = (snap.connections || []).map((c) => `<li>${label(c.a)} ↔ ${label(c.b)} <span class="muted">— ${esc(c.reasons.join('; '))}</span></li>`).join('');
+
   const plan = snap.plan
     ? snap.plan.groups
         .map(
@@ -83,6 +87,8 @@ ${signals.map((s) => `<div class="sig ${esc(s.level)}"><strong>${esc(lvl[s.level
  <div class="card"><span class="muted">Locations</span><ul>${idList(snap.identity && snap.identity.locations)}</ul></div>
  <div class="card"><span class="muted">Websites</span><ul>${idList(snap.identity && snap.identity.websites)}</ul></div>
 </div>
+
+${connections ? `<h2>Connected accounts</h2><ul>${connections}</ul>` : ''}
 
 ${phone && phone.e164 ? `<h2>Phone</h2><table>
 <tr><th>Number</th><td>${esc(phone.international)} (${esc(phone.national)})</td></tr>

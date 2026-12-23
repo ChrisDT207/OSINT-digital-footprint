@@ -31,9 +31,10 @@ function clean(p) {
 
 function og(html) {
   if (!html || typeof html !== 'string') return {};
-  const $ = cheerio.load(html.slice(0, 400000));
+  const $ = cheerio.load(html);
   const meta = (k) => $(`meta[property="${k}"]`).attr('content') || $(`meta[name="${k}"]`).attr('content') || null;
   return {
+    ogTitle: meta('og:title'),
     title: meta('og:title') || meta('twitter:title') || $('title').first().text() || null,
     description: meta('og:description') || meta('description') || meta('twitter:description') || null,
     image: meta('og:image') || meta('twitter:image') || null,
@@ -58,7 +59,71 @@ function cleanTitle(title, site, username) {
   return t;
 }
 
+// "104M Followers, 96 Following, 5,063 Posts - ..." -> { followers: '104M', ... }
+function countStats(text) {
+  const stats = {};
+  for (const m of String(text || '').matchAll(/([\d.,]+[KMB]?)\s+(followers|following|posts|threads)\b/gi)) stats[m[2].toLowerCase()] = stats[m[2].toLowerCase()] || m[1];
+  return Object.keys(stats).length ? stats : null;
+}
+
+/** Name before the handle: "Jane Doe (@jane) • Instagram photos" -> "Jane Doe" */
+function nameBeforeHandle(title, username) {
+  const n = String(title || '').split(/\s*\(@/)[0].trim();
+  return n && n.length <= 60 && n.toLowerCase() !== String(username).toLowerCase() ? n : null;
+}
+
 const EXTRACTORS = {
+  async instagram({ res, username }) {
+    const o = og(res.text);
+    return clean({ name: nameBeforeHandle(o.ogTitle, username), avatar: o.image, stats: countStats(o.description) });
+  },
+  async threads({ res, username }) {
+    const o = og(res.text);
+    // "12 Followers • 3 Threads • <bio>. See the latest conversations with @x."
+    const bio = String(o.description || '').split(' • ').filter((x) => !/^[\d.,]+[KMB]?\s+(followers|threads)$/i.test(x.trim())).join(' • ').replace(/\.?\s*See the latest conversations with.*$/is, '');
+    return clean({ name: nameBeforeHandle(o.ogTitle, username), bio, avatar: o.image, stats: countStats(o.description) });
+  },
+  async facebook({ res }) {
+    const o = og(res.text);
+    const id = String(res.text).match(/"userID":"(\d{1,20})","userVanity"/);
+    return clean({ name: o.ogTitle, bio: o.description, avatar: o.image, stats: countStats(o.description), platformId: id && id[1] !== '0' ? id[1] : null });
+  },
+  async tiktok({ res }) {
+    return clean({ name: (res.json || {}).author_name });
+  },
+  async scratch({ res }) {
+    const j = res.json || {};
+    const p = j.profile || {};
+    return clean({ bio: [p.bio, p.status].filter(Boolean).join('\n'), location: p.country, avatar: p.images && p.images['90x90'], created: iso(j.history && j.history.joined) });
+  },
+  // schema.org data (LinkedIn, Pinterest)
+  async jsonld({ res, site, username }) {
+    const o = og(res.text);
+    const $ = cheerio.load(res.text || '');
+    let person = null;
+    let created = null;
+    $('script[type="application/ld+json"]').each((_, el) => {
+      try {
+        const d = JSON.parse($(el).text());
+        for (const n of d['@graph'] || [].concat(d)) {
+          if (n['@type'] === 'Person') person = person || n;
+          if (n['@type'] === 'ProfilePage' && n.mainEntity) {
+            person = n.mainEntity;
+            created = n.dateCreated;
+          }
+        }
+      } catch {
+        /* ignore malformed blocks */
+      }
+    });
+    const p = person || {};
+    const loc = p.address && [p.address.addressLocality, p.address.addressCountry].filter(Boolean).join(', ');
+    const work = [].concat(p.worksFor || [])[0];
+    return clean({
+      name: p.name || cleanTitle(o.title, site.name, username), bio: o.description, avatar: o.image, location: loc, company: work && work.name,
+      created: iso(created), links: [].concat(p.sameAs || []).filter((u) => /^https?:/.test(u) && !u.includes(username)),
+    });
+  },
   async github({ res }, ctx) {
     const j = res.json || {};
     return clean({

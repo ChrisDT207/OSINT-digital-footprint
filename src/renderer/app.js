@@ -158,7 +158,7 @@ function viewHome() {
       <h1>${safety ? 'Check whether a contact is who they say they are' : 'See what the internet knows about you'}</h1>
       <p>${safety
         ? 'Enter the username, email, phone number, name or Discord ID someone is contacting you from. The scan cross-checks it across the web and flags scam warning signs: brand-new accounts, VoIP or disposable details, scam reports and identity mismatches.'
-        : 'Enter one thing about yourself — a username, email, phone number, real name or Discord ID. The scan finds linked accounts, cross-references them into a footprint, scores each match so you can spot false positives, and builds a step-by-step removal plan.'}</p>
+        : 'Enter a username, email, phone number, real name or Discord ID, and add any others you use below it: the more you add, the more it finds. The scan finds linked accounts, cross-references them into a footprint, scores each match so you can spot false positives, and builds a step-by-step removal plan.'}</p>
       <div class="modes">
         <div class="mode-card ${!safety ? 'active' : ''}" data-mode="audit"><h3>${icon('user')}My footprint</h3><p>Audit your own exposure: accounts, breaches, people-search listings — and how to remove them.</p></div>
         <div class="mode-card ${safety ? 'active' : ''}" data-mode="safety"><h3>${icon('shield')}Check a contact</h3><p>Scam check for someone you're dealing with online: trust signals, red flags and verification steps.</p></div>
@@ -166,7 +166,7 @@ function viewHome() {
     </div>
     <div class="seed-types">
       ${[
-        ['Username', 'Checked on 60+ verified sites, with a negative control to discard false hits.', 'username'],
+        ['Username', 'Checked on 80+ sites including Instagram, Facebook, TikTok, X and LinkedIn.', 'username'],
         ['Email', 'Gravatar links, breaches, mail server, disposable check, GitHub commits.', 'email'],
         ['Phone', 'Validity, line type, region, carrier, time zone, scam reports.', 'phone'],
         ['Real name', 'Web search, username guesses, people-search opt-outs.', 'name'],
@@ -231,6 +231,8 @@ function viewOverview() {
       </div>
     </div>
 
+    ${connectionsCard(snap)}
+
     <div class="section">
       <div class="section-title">Strongest matches <a class="small" data-nav="accounts" style="text-transform:none;letter-spacing:0">All ${snap.accounts.length} candidates</a></div>
       <div class="acct-list">${snap.accounts.slice(0, 6).map(acctRow)}</div>
@@ -241,6 +243,20 @@ function viewOverview() {
       <div class="section-title">Activity</div>
       <div class="log" id="log">${snap.logs.slice(-120).map((l) => html`<div class="${l.level}"><span class="t">${fmtTime(l.t)}</span>${l.msg}</div>`)}</div>
     </div>`;
+}
+
+// Accounts that evidence ties to each other (e.g. Facebook <-> Instagram).
+function connectionsCard(snap) {
+  const list = snap.connections || [];
+  if (!list.length) return '';
+  const side = (id) => {
+    const a = snap.accounts.find((x) => x.id === id);
+    return a ? html`<a class="pill" data-acct="${a.id}">${a.site}${a.username ? ` · ${a.username}` : ''}</a>` : '';
+  };
+  return html`<div class="card section"><h2>Connected accounts</h2>
+    <p class="small muted" style="margin-top:0">Accounts that public evidence ties to each other. Click one for details.</p>
+    ${list.slice(0, 10).map((c) => html`<div class="conn">${side(c.a)}<span class="muted">↔</span>${side(c.b)}<span class="small muted">${c.reasons.join(' · ')}</span></div>`)}
+  </div>`;
 }
 
 function countBy(arr, f) {
@@ -755,7 +771,7 @@ function viewSettings() {
       ${tog('extendedSites', 'Extended site list', 'Adds ~400 community-maintained site rules (Sherlock project). Slower and less precise — each hit is still checked against a random control username.')}
       ${tog('includeNsfw', 'Include adult sites', 'Only applies to the extended site list.')}
       <div class="form-row"><label><b>Default phone region</b><span>Used when a number has no +country code.</span></label>
-        <select data-opt="defaultRegion" style="max-width:260px">${REGIONS.map((r) => html`<option value="${r}" ${raw(o.defaultRegion === r ? 'selected' : '')}>${flag(r)} ${names.of(r)} (${r})</option>`)}</select></div>
+        <select data-opt="defaultRegion" style="max-width:260px">${[...new Set([o.defaultRegion, ...REGIONS])].map((r) => html`<option value="${r}" ${raw(o.defaultRegion === r ? 'selected' : '')}>${flag(r)} ${names.of(r)} (${r})</option>`)}</select></div>
       ${num('timeout', 'Request timeout (ms)', 'How long to wait for each site.', 4000, 30000)}
       ${num('concurrency', 'Parallel requests', 'Higher is faster but more likely to get rate-limited.', 2, 24)}
     </div>
@@ -804,7 +820,7 @@ async function startScan() {
     type = d ? d.type : 'username';
   }
   const seedValue = type === 'username' ? value.replace(/^@/, '') : value;
-  const res = await api.startScan({ seed: { type, value: seedValue }, mode: S.mode, context: $('#context').value });
+  const res = await api.startScan({ seed: { type, value: seedValue }, mode: S.mode, context: $('#context').value, extras: $('#extras').value });
   if (res.error) {
     err.textContent = res.error;
     err.hidden = false;
@@ -825,12 +841,14 @@ function setRunning(on) {
   $('#seed').disabled = on;
   $('#seed-type').disabled = on;
   $('#context').disabled = on;
+  $('#extras').disabled = on;
   renderProgress();
 }
 
 function setMode(mode) {
   S.mode = mode;
   $$('#mode-seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  $('#extras-label').textContent = mode === 'safety' ? 'Also theirs' : 'Also mine';
   $('#context').placeholder = mode === 'safety' ? 'Where they claim to be (optional)' : 'Location hint (optional)';
   $('#seed').placeholder = mode === 'safety' ? "Their username, email, phone, name or Discord ID" : 'Your username, email, phone, full name or Discord ID';
   renderNav();
@@ -907,6 +925,7 @@ document.addEventListener('click', async (e) => {
     S.seen = new Set(snap.accounts.map((a) => a.id));
     setMode(snap.opts.mode || 'audit');
     $('#seed').value = snap.seed.value;
+    $('#extras').value = (snap.opts.extras || []).map((x) => x.value).join(', ');
     return go('overview');
   }
   if ('closeDrawer' in d) return closeDrawer();
@@ -989,7 +1008,7 @@ async function boot() {
 
   $('#start').onclick = startScan;
   $('#stop').onclick = () => S.scanId && api.stopScan(S.scanId);
-  $('#seed').addEventListener('keydown', (e) => e.key === 'Enter' && startScan());
+  for (const id of ['#seed', '#extras', '#context']) $(id).addEventListener('keydown', (e) => e.key === 'Enter' && startScan());
   let dt;
   $('#seed').addEventListener('input', () => {
     clearTimeout(dt);

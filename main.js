@@ -1,12 +1,13 @@
 'use strict';
 // Electron main process: window, secure IPC bridge to the engine, storage.
 
-const { app, BrowserWindow, ipcMain, shell, dialog, session, safeStorage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, session, safeStorage, nativeTheme, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('./src/engine/http');
+const avatar = require('./src/engine/avatar');
 const { Investigation, DEFAULTS } = require('./src/engine/correlator');
-const { detectSeed, validateSeed } = require('./src/engine/detect');
+const { detectSeed, validateSeed, parseExtras } = require('./src/engine/detect');
 const { renderHtmlReport, renderCsv } = require('./src/engine/report');
 
 let win = null;
@@ -47,11 +48,14 @@ function loadSettings() {
   }
   const options = {};
   for (const k of OPTION_NAMES) options[k] = s.options && k in s.options ? s.options[k] : DEFAULTS[k];
-  return { keys, options, consent: !!s.consent };
+  // Until a region is picked, use this computer's country, so local numbers
+  // like 082 123 4567 aren't read as US ones.
+  if (!s.regionChosen && options.defaultRegion === DEFAULTS.defaultRegion) options.defaultRegion = app.getLocaleCountryCode() || DEFAULTS.defaultRegion;
+  return { keys, options, consent: !!s.consent, regionChosen: !!s.regionChosen };
 }
 
-function saveSettings({ keys, options, consent }) {
-  const stored = { keys: {}, options: {}, consent: !!consent };
+function saveSettings({ keys, options, consent, regionChosen }) {
+  const stored = { keys: {}, options: {}, consent: !!consent, regionChosen: !!regionChosen };
   for (const k of KEY_NAMES) {
     const v = keys[k];
     if (!v) continue;
@@ -152,6 +156,7 @@ function registerIpc() {
     const s = loadSettings();
     if (patch.keys) for (const k of KEY_NAMES) if (k in patch.keys) s.keys[k] = String(patch.keys[k] || '').trim();
     if (patch.options) for (const k of OPTION_NAMES) if (k in patch.options) s.options[k] = patch.options[k];
+    if (patch.options && 'defaultRegion' in patch.options) s.regionChosen = true;
     if ('consent' in patch) s.consent = !!patch.consent;
     saveSettings(s);
     return true;
@@ -160,13 +165,15 @@ function registerIpc() {
   ipcMain.handle('seed:detect', (_e, input) => detectSeed(input));
   ipcMain.handle('seed:validate', (_e, type, value) => validateSeed(type, value));
 
-  ipcMain.handle('scan:start', (_e, { seed, mode, context }) => {
+  ipcMain.handle('scan:start', (_e, { seed, mode, context, extras }) => {
     const err = validateSeed(seed.type, seed.value);
     if (err) return { error: err };
+    const more = parseExtras(extras);
+    if (more.error) return { error: more.error };
     const s = loadSettings();
     const inv = new Investigation(
       { type: seed.type, value: String(seed.value).trim() },
-      { ...s.options, mode: mode === 'safety' ? 'safety' : 'audit', context: String(context || '').slice(0, 120), keys: s.keys },
+      { ...s.options, mode: mode === 'safety' ? 'safety' : 'audit', context: String(context || '').slice(0, 120), extras: more.seeds, keys: s.keys },
       { cache: loadCache(), saveCache }
     );
     running.set(inv.id, inv);
@@ -253,6 +260,8 @@ app.whenReady().then(() => {
   const scanSession = session.fromPartition('scanner');
   scanSession.setUserAgent(http.UA);
   http.setFetch((url, opts) => scanSession.fetch(url, opts));
+
+  avatar.setDecoder(avatar.electronDecoder(nativeImage));
 
   registerIpc();
   createWindow();

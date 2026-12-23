@@ -357,3 +357,10 @@ table.plain tr:last-child td { border-bottom: 0; }
 
 .spinner { width: 14px; height: 14px; border: 2px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* extra identifiers + connected accounts */
+.extras-row { display: flex; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.extras-row label { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.extras-row input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 7px 10px; outline: none; }
+.extras-row input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.conn { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; }

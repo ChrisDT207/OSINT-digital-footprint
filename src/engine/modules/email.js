@@ -222,6 +222,9 @@ async function run(entity, ctx) {
       const r = usernameRarity(v);
       ctx.addEntity('username', v, { from: entity, relation: 'email local part', confidence: 35 + r * 40, forcePivot: v === base });
     }
+    // "janedoe1990@" is often just "janedoe" elsewhere (but less certainly)
+    const plain = base.replace(/\d+$/, '');
+    if (plain !== base && plain.length >= 6) ctx.addEntity('username', plain, { from: entity, relation: 'email local part without the number', confidence: 25 + usernameRarity(plain) * 38 });
   }
 
   // ---------- web

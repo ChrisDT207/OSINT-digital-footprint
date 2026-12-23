@@ -48,6 +48,7 @@ function preliminary(acc, extra = []) {
   const best = scored[0];
   const lines = [{ pts: best.b.pts, text: best.b.text }];
   for (const e of best.p.evidence || []) if (e.pts) lines.push({ pts: e.pts, text: e.text });
+  if (acc.gone) lines.push({ pts: -30, text: 'The profile no longer opens (deleted, renamed or private)' });
   if (best.p.extended) lines.push({ pts: -8, text: 'Detected by an extended (community) site rule — less reliable' });
 
   // Independent discovery paths corroborate each other.
@@ -151,6 +152,10 @@ function crossReference(inv) {
         const ref = others.find((o) => o.profile && gravHash(o.profile.avatar) === gh);
         if (ref) lines.push({ pts: 15, xref: true, text: `Same profile picture as ${ref.site}` });
       }
+      // --- same photo, compared visually (works across platforms). Threads
+      // copies its photo from Instagram, so that pair proves nothing.
+      const twin = (a.photoMatches || []).map((id) => byId.get(id)).find((o) => o && (current.get(o.id) || 0) >= 30 && !sameMetaAccount(a, o));
+      if (twin) lines.push({ pts: 22, xref: true, text: `Uses the same profile photo as ${twin.site}${twin.username ? ` (${twin.username})` : ''}` });
       // --- emails / websites on the profile
       const emails = (p.emails || []).map((e) => e.toLowerCase());
       const matchEmail = emails.find((e) => knownEmails.has(e));
@@ -197,6 +202,50 @@ function crossReference(inv) {
   }
   for (const a of accounts) delete a._xref;
   for (const a of accounts) delete a._pre;
+}
+
+const sameMetaAccount = (a, b) => [a.site, b.site].sort().join() === 'Instagram,Threads' && String(a.username).toLowerCase() === String(b.username).toLowerCase();
+
+const META = new Set(['Facebook', 'Instagram', 'Threads']);
+
+/**
+ * Pairs of accounts with concrete evidence that the same person runs both.
+ * Sharing only a username is not enough. Facebook <-> Instagram pairs first:
+ * Meta doesn't publish that link, so it has to be inferred.
+ */
+function connections(inv) {
+  const accounts = [...inv.accounts.values()].filter((a) => a.confidence >= 35 && !a.gone);
+  const out = [];
+  for (let i = 0; i < accounts.length; i++)
+    for (let j = i + 1; j < accounts.length; j++) {
+      const [a, b] = [accounts[i], accounts[j]];
+      if (a.site === b.site) continue;
+      const reasons = [];
+      let strength = 0;
+      if (sameMetaAccount(a, b)) {
+        reasons.push('Threads profiles belong to the Instagram account with the same handle');
+        strength = 3;
+      }
+      for (const [x, y] of [[a, b], [b, a]])
+        if (y.paths.some((p) => p.method === 'linked' && p.via === x.id && !sameMetaAccount(a, b))) {
+          reasons.push(`${x.site} profile links to ${y.site}`);
+          strength += 3;
+        }
+      if ((a.photoMatches || []).includes(b.id) && !sameMetaAccount(a, b)) {
+        reasons.push('Same profile photo');
+        strength += 2;
+      }
+      const names = a.profile.name && b.profile.name && looksLikeFullName(a.profile.name) && looksLikeFullName(b.profile.name) ? compareNames(a.profile.name, b.profile.name) : null;
+      const sameHandle = a.username && String(a.username).toLowerCase() === String(b.username || '').toLowerCase();
+      if (names && names.kind === 'full') {
+        reasons.push(`Same name ("${a.profile.name}")${sameHandle ? ' and username' : ''}`);
+        strength += sameHandle ? 2 : 1;
+      }
+      if (names && (names.kind === 'none' || names.kind === 'firstonly') && !sameMetaAccount(a, b)) strength -= 2;
+      if (strength < 2) continue;
+      out.push({ a: a.id, b: b.id, meta: META.has(a.site) && META.has(b.site), strength, reasons });
+    }
+  return out.sort((x, y) => y.meta - x.meta || y.strength - x.strength).slice(0, 30);
 }
 
 // ------------------------------------------------------------ summaries
@@ -257,6 +306,21 @@ function globalSignals(inv) {
     if (compareNames(a.value, b.value).score < 0.3)
       out.push({ level: safety ? 'warn' : 'info', title: 'Different real names across accounts', detail: `"${a.value}" (${a.sources.join(', ')}) vs "${b.value}" (${b.sources.join(', ')}). Could be a shared username — or someone using several identities.` });
   }
+  // Same photo under different names: the classic stolen-picture persona.
+  const photoClash = [...inv.accounts.values()].flatMap((a) =>
+    (a.photoMatches || [])
+      .map((pid) => [...inv.accounts.values()].find((o) => o.id === pid))
+      .filter((o) => o && a.id < o.id && looksLikeFullName(a.profile.name) && looksLikeFullName(o.profile.name) && compareNames(a.profile.name, o.profile.name).kind === 'none')
+      .map((o) => [a, o])
+  );
+  if (photoClash.length) {
+    const [a, b] = photoClash[0];
+    out.push({ level: safety ? 'red' : 'warn', title: 'Same photo used under different names', detail: `${a.site} shows "${a.profile.name}" and ${b.site} shows "${b.profile.name}" with the same picture. ${safety ? 'Scammers often reuse stolen photos.' : 'Someone may be impersonating you. Open both to check.'}` });
+  }
+  // The name they gave you vs the names on the accounts tied to them.
+  const claimed = [...inv.entities.values()].find((e) => e.type === 'name' && e.depth === 0);
+  if (safety && claimed && id.names.length && id.names.every((n) => ['none', 'firstonly'].includes(compareNames(n.value, claimed.value).kind)))
+    out.push({ level: 'warn', title: 'Accounts show a different name', detail: `You entered "${claimed.value}", but the accounts found show "${id.names[0].value}" (${id.names[0].sources.slice(0, 3).join(', ')}).` });
   const mentions = inv.mentions;
   const reports = mentions.filter((m) => m.kind === 'scam-report' && m.mentionsTerm);
   const keyword = mentions.filter((m) => !['scam-report', 'caller-id', 'broker'].includes(m.kind) && m.scamWords && m.mentionsTerm);
@@ -316,4 +380,4 @@ function trustAssessment(signals) {
   return { risk, red, warn, good, ...verdict };
 }
 
-module.exports = { crossReference, quickNameCheck, preliminary, identityProfile, globalSignals, exposureScore, trustAssessment, band };
+module.exports = { crossReference, connections, quickNameCheck, preliminary, identityProfile, globalSignals, exposureScore, trustAssessment, band };

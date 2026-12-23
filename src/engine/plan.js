@@ -17,6 +17,30 @@ function reverseImage(url) {
   ];
 }
 
+// Where to report a scam, by country.
+const REPORTING = {
+  ZA: [
+    { id: 'report:za-safps', title: 'South Africa: SAFPS fraud prevention (Yima scam reporting)', links: [{ label: 'safps.org.za', url: 'https://www.safps.org.za/' }, { label: 'yima.org.za', url: 'https://www.yima.org.za/' }] },
+    { id: 'report:za-saps', title: 'South Africa: report to the police (SAPS)', links: [{ label: 'saps.gov.za', url: 'https://www.saps.gov.za/' }] },
+  ],
+  US: [
+    { id: 'report:ftc', title: 'US: report to the FTC', links: [{ label: 'ReportFraud.ftc.gov', url: 'https://reportfraud.ftc.gov/' }] },
+    { id: 'report:ic3', title: 'US: internet crime (FBI IC3)', links: [{ label: 'ic3.gov', url: 'https://www.ic3.gov/' }] },
+  ],
+  GB: [{ id: 'report:uk', title: 'UK: Action Fraud', links: [{ label: 'actionfraud.police.uk', url: 'https://www.actionfraud.police.uk/' }] }],
+  AU: [{ id: 'report:scamwatch', title: 'Australia: Scamwatch', links: [{ label: 'scamwatch.gov.au', url: 'https://www.scamwatch.gov.au/report-a-scam' }] }],
+};
+
+// Public scans can't see private accounts. These pages can, because you are
+// signed in to them yourself.
+const INSIDE_CHECKS = [
+  { id: 'inside:meta', title: 'Facebook + Instagram: see which accounts are linked', detail: 'Meta Accounts Center lists every Facebook, Instagram and Threads profile connected to you. Remove the ones you no longer want linked.', links: [{ label: 'Accounts Center', url: 'https://accountscenter.facebook.com/profiles' }] },
+  { id: 'inside:meta-apps', title: 'Apps and websites you signed in to with Facebook', detail: 'Each one is an account somewhere else that you may have forgotten.', links: [{ label: 'Facebook apps and websites', url: 'https://www.facebook.com/settings/?tab=applications' }] },
+  { id: 'inside:google', title: 'Apps and websites you signed in to with Google', detail: 'Usually the longest list of forgotten accounts.', links: [{ label: 'Google connections', url: 'https://myaccount.google.com/connections' }] },
+  { id: 'inside:passwords', title: 'Logins saved in your browser', detail: 'Every saved password is an account that exists.', links: [{ label: 'Google Password Manager', url: 'https://passwords.google.com/' }] },
+  { id: 'inside:inbox', title: 'Sign-up emails in your inbox', detail: 'Search your mail for "verify your email", "welcome to" and "confirm your account".', links: [{ label: 'Search Gmail', url: 'https://mail.google.com/mail/u/0/#search/' + encodeURIComponent('"verify your email" OR "welcome to" OR "confirm your account"') }] },
+];
+
 function buildPlan(inv) {
   const groups = [];
   const accounts = [...inv.accounts.values()].filter((a) => a.confidence >= 35).sort((a, b) => b.confidence - a.confidence);
@@ -24,6 +48,7 @@ function buildPlan(inv) {
   const names = [...new Set([...ents.filter((e) => e.type === 'name' && e.confidence >= 80).map((e) => e.value), ...((inv.identity && inv.identity.names) || []).slice(0, 1).map((n) => n.value)])].filter(looksLikeFullName);
   const emails = ents.filter((e) => e.type === 'email' && e.confidence >= 80).map((e) => e.value);
   const phones = Object.values(inv.intel.phone).filter((p) => p && p.e164);
+  const region = inv.opts.defaultRegion;
 
   if (inv.opts.mode === 'safety') {
     const steps = [];
@@ -38,11 +63,9 @@ function buildPlan(inv) {
       id: 'report',
       title: 'Report a scam',
       items: [
-        { id: 'report:ftc', title: 'US: report to the FTC', links: [{ label: 'ReportFraud.ftc.gov', url: 'https://reportfraud.ftc.gov/' }] },
-        { id: 'report:ic3', title: 'US: internet crime (FBI IC3)', links: [{ label: 'ic3.gov', url: 'https://www.ic3.gov/' }] },
+        ...(REPORTING[region] || []),
         { id: 'report:discord', title: 'Discord Trust & Safety', links: [{ label: 'Report to Discord', url: 'https://dis.gd/request' }] },
-        { id: 'report:uk', title: 'UK: Action Fraud', links: [{ label: 'actionfraud.police.uk', url: 'https://www.actionfraud.police.uk/' }] },
-        { id: 'report:scamwatch', title: 'Australia: Scamwatch', links: [{ label: 'scamwatch.gov.au', url: 'https://www.scamwatch.gov.au/report-a-scam' }] },
+        ...Object.keys(REPORTING).filter((r) => r !== region).flatMap((r) => REPORTING[r]),
       ],
     });
     return { mode: 'safety', groups, total: groups.reduce((s, g) => s + g.items.length, 0) };
@@ -65,6 +88,8 @@ function buildPlan(inv) {
     })),
   });
 
+  groups.push({ id: 'inside', title: 'Find the accounts only you can see', hint: 'A public scan can’t see private or unlinked accounts. These pages can, because you sign in to them yourself.', items: INSIDE_CHECKS });
+
   if (inv.breaches.length) {
     groups.push({
       id: 'breaches',
@@ -84,7 +109,7 @@ function buildPlan(inv) {
   groups.push({
     id: 'brokers',
     title: 'Opt out of people-search sites',
-    hint: names.length || phones.length ? 'Open each check link to see if you are listed, then use the opt-out page. Listings often come back — re-check every few months.' : 'Run a scan on your real name or phone number to get direct check links.',
+    hint: (['US', 'CA'].includes(region) ? '' : 'These sites mostly list people who have lived in the US, so you may not be on them. ') + (names.length || phones.length ? 'Open each check link to see if you are listed, then use the opt-out page. Listings often come back — re-check every few months.' : 'Run a scan on your real name or phone number to get direct check links.'),
     items: brokers.map((b) => ({
       id: `broker:${b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
       title: b.name,
@@ -108,6 +133,8 @@ function buildPlan(inv) {
     other.push({ id: 'gravatar:hide', title: 'Review your Gravatar profile', detail: 'Gravatar publicly links your email to your name, photo and other accounts. Hide fields or delete the profile.', links: [{ label: 'Gravatar profile editor', url: 'https://gravatar.com/profile' }] });
   if (phones.some((p) => p.country === 'US'))
     other.push({ id: 'phone:dnc', title: 'Add your number to the Do Not Call Registry', detail: 'Cuts down legitimate telemarketing so scam calls stand out.', links: [{ label: 'donotcall.gov', url: 'https://www.donotcall.gov/' }] });
+  if (phones.length)
+    other.push({ id: 'phone:truecaller', title: 'Unlist your number from Truecaller', detail: 'Truecaller shows a name for your number, taken from other people’s contact lists, even if you never signed up.', links: [{ label: 'Unlist number', url: 'https://www.truecaller.com/unlisting' }] });
   if (phones.length)
     other.push({ id: 'phone:profiles', title: 'Remove your phone number from public profiles', detail: 'Search results and broker sites copy numbers from social profiles, resumes and listings.' });
   if (other.length) groups.push({ id: 'other', title: 'Other exposures', items: other });

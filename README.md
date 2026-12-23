@@ -25,16 +25,33 @@ To build a single portable Windows exe (output: `dist\OSINT Footprint Detector.e
 npm run dist
 ```
 
+## Getting more results
+
+- **Add everything you know.** The *Also mine* box takes more usernames, emails, phone numbers and your name, separated by commas. They are treated as the same person, so one scan covers all of them.
+- **Turn on the extended site list** in Settings for ~400 more sites.
+- **Use the "Find the accounts only you can see" steps** in the removal plan. A public scan can't see private accounts; Meta Accounts Center, Google connections and your saved passwords can.
+
+## How Facebook, Instagram and Threads are linked
+
+Meta doesn't publish which accounts belong together, so the link is inferred from public evidence and listed under *Connected accounts* with the reason:
+
+- the same profile photo (an image fingerprint that survives resizing; not face recognition)
+- one profile linking to the other, or both appearing on the same Linktree or website
+- the same full name together with the same username
+- Threads and Instagram accounts with the same handle, which always belong together
+
+A shared username alone is never enough. Personal Facebook profiles are often hidden from logged-out visitors; those are listed under *Couldn't check*, not reported as missing.
+
 ## How correlation works
 
 1. The seed runs through its module (username, email, phone, name, Discord, domain).
 2. Everything a module finds becomes a new **lead**: usernames from Gravatar, linked accounts on GitHub/Keybase/DEV, emails and websites in bios, a custom email domain. Leads are followed breadth-first, up to 2 hops by default.
 3. A lead is only followed if it's at least 50% likely to belong to the same person. That stops a false positive from spreading into more false positives.
-4. Once everything is collected, accounts are **cross-referenced**: names, locations, profile photos (Gravatar hash), emails and websites are compared. Leads confirmed this way get a second pass.
+4. Once everything is collected, accounts are **cross-referenced**: names, locations, profile photos, emails and websites are compared. Leads confirmed this way get a second pass.
 
 | Seed | What it does |
 | --- | --- |
-| Username | 61 verified site rules (APIs where possible), profile extraction, web search. Optional ~400 extra community rules (Sherlock project). |
+| Username | 80 site rules, including Instagram, Threads, Facebook, TikTok, X, LinkedIn and Pinterest (APIs where possible), profile extraction, web search. Optional ~400 extra community rules (Sherlock project). |
 | Email | Gravatar profile and linked accounts, breaches (XposedOrNot, optional HIBP), MX/disposable/relay check, GitHub commit authorship, local part as a username lead. |
 | Phone | Validity, line type (mobile/landline/VoIP/toll-free/premium), country, region/city, original carrier, time zones (offline, Google libphonenumber data). Optional live carrier via Veriphone. Caller-ID/scam lookups, people-search links. |
 | Real name | Web search, username guesses, people-search check and opt-out links. |
@@ -55,6 +72,7 @@ Every account gets a **0–100 confidence** that it belongs to the person behind
 Click any account to see each point added or removed. False positives are cut at several layers:
 
 - **Negative control**: every site that reports a hit is re-checked with a random made-up username. If that also "exists", the hit is discarded and listed under *Discarded as false positives*.
+- **Positive control**: if a major network hides even a famous account, "not found" is reported as *couldn't check* instead.
 - **Username uniqueness**: short or common handles (`john`, `blue`) start low. Common secondary leads aren't scanned at all.
 - **Cross-reference**: a matching real name/location/photo adds points. A different surname subtracts them ("Beau Smith" vs "Beau Lebens" → probably a different person).
 - **Website links**: outbound links on a personal site (blogrolls, employer pages) only count if the handle matches the identity.
@@ -82,6 +100,10 @@ npm run scan -- someusername --mode audit
 npm run verify-sites
 ```
 
+```powershell
+npm test
+```
+
 `verify-sites` checks every site rule against a known-existing and a random username. Run it occasionally, because sites change.
 
 ## Project layout
@@ -90,6 +112,7 @@ npm run verify-sites
 main.js, preload.js        Electron main process + secure IPC bridge
 src/engine/correlator.js   lead queue, account merging, pivots
 src/engine/scoring.js      confidence, cross-referencing, exposure & trust scores
+src/engine/avatar.js       profile-photo comparison
 src/engine/plan.js         removal plan / safety checklist
 src/engine/modules/        username, email, phone, name, discord, domain, search, brokers
 src/renderer/              UI (no framework, no remote code; CSP-locked)

@@ -11,7 +11,9 @@ const crypto = require('crypto');
 const http = require('./http');
 const { parseProfileUrl, looksLikeFullName, domainOf, PLATFORMS } = require('./extract');
 const { SITES, MANUAL_SITES } = require('./modules/sites');
-const { fill } = require('./modules/sitecheck');
+const { checkSite, fill } = require('./modules/sitecheck');
+const { extractProfile } = require('./modules/profiles');
+const { matchAvatars } = require('./avatar');
 const scoring = require('./scoring');
 const { buildPlan } = require('./plan');
 const { PLATFORM_DOMAINS } = require('./modules/domain');
@@ -42,9 +44,10 @@ const DEFAULTS = {
   extendedSites: false,
   includeNsfw: false,
   scanNamePermutations: true,
-  namePermutationScans: 2,
+  namePermutationScans: 3,
   defaultRegion: 'US',
   context: '',
+  extras: [], // more identifiers known to belong to the same person: [{ type, value }]
   timeout: 12000,
   concurrency: 12,
   keys: {},
@@ -69,6 +72,7 @@ class Investigation extends EventEmitter {
     this.id = crypto.randomUUID();
     this.seed = seed;
     this.opts = { ...DEFAULTS, ...opts, keys: { ...(opts.keys || {}) } };
+    this.opts.maxSearchQueries += this.opts.maxSearchQueries ? this.opts.extras.length * 2 : 0;
     this.cache = cache || {};
     this.saveCache = saveCache;
     this.abort = new AbortController();
@@ -159,6 +163,7 @@ class Investigation extends EventEmitter {
     value = String(value).trim().replace(/^@/, '');
     if (!value || value.length > 120) return null;
     if (type === 'domain' && PLATFORM_DOMAINS.test(value)) return null;
+    if (type === 'username' && from && /^\d{5,}$/.test(value)) return null; // numeric profile ID, not a handle
     const id = `${type}:${norm(type, value)}`;
     confidence = Math.max(1, Math.min(100, Math.round(confidence)));
     const fromId = from ? from.id : null;
@@ -362,6 +367,7 @@ class Investigation extends EventEmitter {
     const s = this.seed;
     this.log(`Starting ${this.opts.mode === 'safety' ? 'safety check' : 'footprint audit'} for ${s.type} "${s.value}"`);
     this.addEntity(s.type, s.value, {});
+    for (const x of this.opts.extras) this.addEntity(x.type, x.value, {});
     try {
       const running = new Set();
       const pump = async () => {
@@ -373,7 +379,7 @@ class Investigation extends EventEmitter {
             e.skipReason = `limit of ${this.budgetFor(e.type)} ${e.type} lookups reached`;
             continue;
           }
-          this.used[e.type]++;
+          if (e.depth > 0) this.used[e.type]++;
           e.status = 'running';
           this.changed();
           try {
@@ -391,12 +397,16 @@ class Investigation extends EventEmitter {
       await Promise.all(running);
       // a worker can finish while the other is still adding leads; drain again
       while (this.queue.length && !this.abort.signal.aborted) await Promise.all([pump(), pump()]);
+      await this.enrich();
+      await this.comparePhotos();
       this.finalize();
       // Second wave: leads that looked too weak mid-scan but whose source got
       // confirmed by cross-referencing are now worth following.
       if (!this.abort.signal.aborted && this.requeueConfirmed()) {
         this.log('Following leads confirmed by cross-referencing…');
         while (this.queue.length && !this.abort.signal.aborted) await Promise.all([pump(), pump()]);
+        await this.enrich();
+        await this.comparePhotos();
         this.finalize();
       }
       this.status = this.abort.signal.aborted ? 'stopped' : 'done';
@@ -423,6 +433,35 @@ class Investigation extends EventEmitter {
     this.abort.abort();
   }
 
+  // Accounts that were linked or found by search haven't been opened yet:
+  // load them to confirm they exist and pick up the name and photo.
+  async enrich() {
+    const todo = [...this.accounts.values()]
+      .filter((a) => !a.checked && a.username && a.confidence >= 20 && !a.paths.some((p) => p.method === 'username'))
+      .map((a) => ({ a, site: SITES.find((s) => s.name === a.site) }))
+      .filter((x) => x.site)
+      .slice(0, 20);
+    if (!todo.length || this.abort.signal.aborted) return;
+    this.log(`Opening ${todo.length} linked account${todo.length > 1 ? 's' : ''} to confirm them…`);
+    await Promise.all(
+      todo.map(async ({ a, site }) => {
+        a.checked = true;
+        const r = await checkSite(site, a.username, { signal: this.abort.signal, timeout: this.opts.timeout });
+        if (r.state === 'missing') a.gone = true;
+        if (r.state !== 'found') return;
+        a.unverifiable = false;
+        const profile = await extractProfile(site, a.username, r, this.ctx);
+        mergeProfile(a.profile, profile);
+      })
+    );
+  }
+
+  async comparePhotos() {
+    if (this.abort.signal.aborted) return;
+    const n = await matchAvatars([...this.accounts.values()], { signal: this.abort.signal, timeout: this.opts.timeout });
+    if (n) this.log(`Same profile photo found on ${n} pair${n > 1 ? 's' : ''} of accounts`, 'success');
+  }
+
   requeueConfirmed() {
     let n = 0;
     for (const e of this.entities.values()) {
@@ -445,6 +484,7 @@ class Investigation extends EventEmitter {
   finalize() {
     scoring.crossReference(this);
     this.identity = scoring.identityProfile(this);
+    this.connections = scoring.connections(this);
     for (const s of scoring.globalSignals(this)) this.addSignal({ ...s, source: 'cross-reference' });
     this.exposure = scoring.exposureScore(this);
     this.trust = this.opts.mode === 'safety' ? scoring.trustAssessment(this.signals) : null;
@@ -471,6 +511,7 @@ class Investigation extends EventEmitter {
       usernameScans: this.usernameScans,
       intel: this.intel,
       identity: this.identity || null,
+      connections: this.connections || [],
       exposure: this.exposure || null,
       trust: this.trust || null,
       plan: this.plan || null,

@@ -3,6 +3,7 @@
 // and scripts/verify-sites.js.
 
 const { request } = require('../http');
+const { og } = require('./profiles');
 
 function fill(template, username) {
   return template.replace(/\{\}/g, encodeURIComponent(username));
@@ -20,7 +21,7 @@ function urlMentions(url, username) {
   return safeDecode(String(url || '')).toLowerCase().includes(username.toLowerCase());
 }
 
-const BLOCKED = new Set([401, 403, 406, 429, 451, 503, 520, 521, 522, 523, 524, 525, 526]);
+const BLOCKED = new Set([202, 401, 403, 406, 429, 451, 999, 503, 520, 521, 522, 523, 524, 525, 526]);
 
 /**
  * Returns { state, status, url, finalUrl, reason, text, json }
@@ -37,12 +38,13 @@ async function checkSite(site, username, { signal, timeout = 12000 } = {}) {
     body: typeof site.body === 'function' ? site.body(username) : site.body,
     headers: site.headers || {},
     json: site.check === 'json',
+    maxBytes: site.maxBytes,
     timeout,
     signal,
   });
   const base = { status: res.status, url: profileUrl, finalUrl: res.url, text: res.text };
 
-  if (res.status === 0) return { ...base, state: 'error', reason: res.error || 'network error' };
+  if (res.status === 0) return { ...base, state: 'error', reason: (/refused/.test(res.error) && site.unsure) || res.error || 'network error' };
   if (BLOCKED.has(res.status)) return { ...base, state: 'error', reason: `blocked (HTTP ${res.status})` };
 
   const ok = res.status >= 200 && res.status < 300;
@@ -73,6 +75,17 @@ async function checkSite(site, username, { signal, timeout = 12000 } = {}) {
       const absent = (site.absent || []).some((s) => body.includes(s));
       const present = !site.present || site.present.some((s) => body.toLowerCase().includes(fill(s, username).toLowerCase()));
       return { ...base, state: !absent && present ? 'found' : 'missing' };
+    }
+    // Single-page apps that answer 200 for everything but only put the
+    // profile's own title in the page metadata when it is publicly visible.
+    case 'og': {
+      if (gone) return { ...base, state: 'missing' };
+      if (!ok) return { ...base, state: 'error', reason: `HTTP ${res.status}` };
+      if (/\/(?:accounts\/)?(?:login|checkpoint|challenge)\b/i.test(new URL(res.url).pathname)) return { ...base, state: 'error', reason: 'login wall' };
+      const title = og(res.text).ogTitle || '';
+      const found = site.handleInTitle ? title.toLowerCase().includes(`(@${username.toLowerCase()})`) : !!title && !(site.notTitle && site.notTitle.test(title));
+      if (found) return { ...base, state: 'found' };
+      return site.unsure ? { ...base, state: 'error', reason: site.unsure } : { ...base, state: 'missing' };
     }
     case 'redirect': {
       if (gone) return { ...base, state: 'missing' };

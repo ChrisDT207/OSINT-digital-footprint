@@ -34,8 +34,10 @@ const regionNames = (() => {
 function parse(input, defaultRegion = 'US') {
   const raw = String(input).trim();
   let p = parsePhoneNumberFromString(raw, defaultRegion);
-  if ((!p || !p.isValid()) && !raw.startsWith('+')) {
-    const alt = parsePhoneNumberFromString('+' + raw.replace(/^0+/, ''));
+  // Maybe the + was left off ("27 82...", "0044 20..."). A single leading 0
+  // is a national number, so guessing a country from it would be wrong.
+  if ((!p || !p.isValid()) && !raw.startsWith('+') && !/^\(?0(?!0)/.test(raw)) {
+    const alt = parsePhoneNumberFromString('+' + raw.replace(/^00/, ''));
     if (alt && alt.isValid()) p = alt;
   }
   return p || null;

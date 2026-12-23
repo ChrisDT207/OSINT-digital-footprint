@@ -5,6 +5,7 @@
 //   status   - account exists when the URL returns 2xx, missing on 404/410
 //   message  - exists on 2xx unless the body contains one of `absent`
 //              (and, if given, must contain one of `present`)
+//   og       - page always answers 2xx; exists if its metadata has a profile title
 //   redirect - exists only if the final URL still points at the profile
 //              (sites that bounce unknown users to a homepage/search page)
 //   json     - probe returns JSON; `exists(json, username)` decides
@@ -18,6 +19,51 @@
 const enc = encodeURIComponent;
 
 const SITES = [
+  // ------------------------------------------------- major networks
+  // These only expose a page title/photo to logged-out visitors, which is
+  // enough to tell a public profile from a missing one.
+  { name: 'Instagram', cat: 'Social', url: 'https://www.instagram.com/{}/', check: 'og', handleInTitle: true, regex: /^[a-zA-Z0-9_.]{1,30}$/, claimed: 'nasa', extract: 'instagram',
+    deleteUrl: 'https://accountscenter.instagram.com/personal_info/account_ownership_and_control/' },
+  { name: 'Threads', cat: 'Social', url: 'https://www.threads.com/@{}', check: 'og', handleInTitle: true, regex: /^[a-zA-Z0-9_.]{1,30}$/, claimed: 'nasa', extract: 'threads',
+    deleteUrl: 'https://help.instagram.com/1286234608980275' },
+  { name: 'Facebook', cat: 'Social', url: 'https://www.facebook.com/{}', check: 'og', notTitle: /^(facebook|log in)/i, regex: /^[a-zA-Z0-9.]{5,50}$/, claimed: 'cocacola', extract: 'facebook',
+    unsure: 'no public profile (it may not exist, or the owner hides it from people who are not logged in)',
+    deleteUrl: 'https://www.facebook.com/help/224562897555674' },
+  { name: 'TikTok', cat: 'Social', url: 'https://www.tiktok.com/@{}', probe: 'https://www.tiktok.com/oembed?url=https://www.tiktok.com/@{}', check: 'json', api: true, regex: /^[a-zA-Z0-9_.]{2,24}$/,
+    exists: (j) => j && j.author_url, claimed: 'nasa', extract: 'tiktok',
+    deleteUrl: 'https://support.tiktok.com/en/account-and-privacy/deleting-an-account' },
+  { name: 'X (Twitter)', cat: 'Social', url: 'https://x.com/{}', probe: 'https://publish.twitter.com/oembed?url=https://twitter.com/{}', check: 'json', api: true, regex: /^[a-zA-Z0-9_]{1,15}$/,
+    exists: (j, u) => j && String(j.url || '').toLowerCase().endsWith('/' + u.toLowerCase()), claimed: 'nasa',
+    deleteUrl: 'https://x.com/settings/deactivate' },
+  { name: 'LinkedIn', cat: 'Professional', url: 'https://www.linkedin.com/in/{}', check: 'og', notTitle: /^(linkedin|sign up|log in)/i, regex: /^[a-zA-Z0-9-]{3,100}$/, claimed: 'williamhgates', extract: 'jsonld',
+    unsure: 'LinkedIn refused the request (it does this for missing and for hidden profiles)',
+    deleteUrl: 'https://www.linkedin.com/mypreferences/d/close-account' },
+  { name: 'Pinterest', cat: 'Social', url: 'https://www.pinterest.com/{}/', check: 'og', maxBytes: 4_000_000, regex: /^[a-zA-Z0-9_]{3,30}$/, claimed: 'nasa', extract: 'jsonld',
+    deleteUrl: 'https://www.pinterest.com/settings/account-settings' },
+  { name: 'Venmo', cat: 'Payments', url: 'https://account.venmo.com/u/{}', check: 'status', regex: /^[a-zA-Z0-9_-]{5,30}$/, claimed: 'venmo',
+    deleteUrl: 'https://help.venmo.com/hc/en-us/articles/210413717' },
+  { name: 'VSCO', cat: 'Photo', url: 'https://vsco.co/{}/gallery', check: 'status', claimed: 'vsco',
+    deleteUrl: 'https://vsco.co/user/account' },
+  { name: 'Quora', cat: 'Knowledge', url: 'https://www.quora.com/profile/{}', check: 'status', claimed: 'Adam-DAngelo',
+    deleteUrl: 'https://www.quora.com/settings/privacy' },
+  { name: 'Beacons', cat: 'Social', url: 'https://beacons.ai/{}', check: 'status', claimed: 'beacons',
+    deleteUrl: 'https://account.beacons.ai/' },
+  { name: 'Carrd', cat: 'Social', url: 'https://{}.carrd.co', check: 'status', regex: /^[a-z0-9-]{3,63}$/i, claimed: 'ajlkn', extract: 'og',
+    deleteUrl: 'https://carrd.co/dashboard/account' },
+  { name: 'Myspace', cat: 'Social', url: 'https://myspace.com/{}', check: 'status', claimed: 'tom', extract: 'og',
+    deleteUrl: 'https://myspace.com/settings/profile' },
+  { name: 'Kaggle', cat: 'Developer', url: 'https://www.kaggle.com/{}', check: 'status', claimed: 'benhamner', extract: 'og',
+    deleteUrl: 'https://www.kaggle.com/settings' },
+  { name: 'Hugging Face', cat: 'Developer', url: 'https://huggingface.co/{}', check: 'status', claimed: 'julien-c',
+    deleteUrl: 'https://huggingface.co/settings/account' },
+  { name: 'LeetCode', cat: 'Developer', url: 'https://leetcode.com/u/{}/', check: 'status', claimed: 'lee215',
+    deleteUrl: 'https://leetcode.com/profile/account/' },
+  { name: 'Scratch', cat: 'Developer', url: 'https://scratch.mit.edu/users/{}/', probe: 'https://api.scratch.mit.edu/users/{}', check: 'json', api: true,
+    exists: (j) => j && j.id && j.username, claimed: 'griffpatch', extract: 'scratch',
+    deleteUrl: 'https://scratch.mit.edu/accounts/settings/delete_account/' },
+  { name: 'Genius', cat: 'Music', url: 'https://genius.com/{}', check: 'status', claimed: 'genius',
+    deleteUrl: 'https://genius.com/settings' },
+
   // ---------------------------------------------------------------- dev / tech
   { name: 'GitHub', cat: 'Developer', url: 'https://github.com/{}', probe: 'https://api.github.com/users/{}', check: 'json', api: true,
     exists: (j, u) => j && typeof j.login === 'string' && j.login.toLowerCase() === u.toLowerCase(),
@@ -120,7 +166,7 @@ const SITES = [
     deleteUrl: 'https://www.twitch.tv/user/delete-account' },
   { name: 'YouTube', cat: 'Video', url: 'https://www.youtube.com/@{}', check: 'status', claimed: 'mkbhd', extract: 'og',
     deleteUrl: 'https://myaccount.google.com/delete-services-or-account' },
-  { name: 'Vimeo', cat: 'Video', url: 'https://vimeo.com/{}', check: 'status', claimed: 'staff',
+  { name: 'Vimeo', cat: 'Video', url: 'https://vimeo.com/{}', check: 'status', claimed: 'blakewhitman', extract: 'og',
     deleteUrl: 'https://vimeo.com/settings/account/general' },
   { name: 'Dailymotion', cat: 'Video', url: 'https://www.dailymotion.com/{}', probe: 'https://api.dailymotion.com/user/{}', check: 'json', api: true,
     exists: (j) => j && j.id && !j.error, claimed: 'dailymotion',
@@ -151,7 +197,7 @@ const SITES = [
 
   // --------------------------------------------------------------- gaming
   { name: 'Steam', cat: 'Gaming', url: 'https://steamcommunity.com/id/{}', check: 'message',
-    absent: ['The specified profile could not be found', 'error_ctn'], claimed: 'gabelogannewell', extract: 'og',
+    absent: ['The specified profile could not be found', 'error_ctn'], claimed: 'gabelogannewell', extract: 'steam',
     deleteUrl: 'https://help.steampowered.com/en/wizard/HelpDeleteAccount' },
   { name: 'Chess.com', cat: 'Gaming', url: 'https://www.chess.com/member/{}', probe: 'https://api.chess.com/pub/player/{}', check: 'json', api: true,
     exists: (j) => j && j.player_id, claimed: 'hikaru', extract: 'chesscom',
@@ -185,19 +231,10 @@ const SITES = [
 // Platforms where automated existence checks are unreliable (login walls,
 // bot protection). We still surface them as one-click manual checks.
 const MANUAL_SITES = [
-  { name: 'X (Twitter)', cat: 'Social', url: 'https://x.com/{}', deleteUrl: 'https://x.com/settings/deactivate' },
-  { name: 'Instagram', cat: 'Social', url: 'https://www.instagram.com/{}/', deleteUrl: 'https://accountscenter.instagram.com/personal_info/account_ownership_and_control/' },
-  { name: 'Facebook', cat: 'Social', url: 'https://www.facebook.com/{}', deleteUrl: 'https://www.facebook.com/help/224562897555674' },
-  { name: 'TikTok', cat: 'Social', url: 'https://www.tiktok.com/@{}', deleteUrl: 'https://support.tiktok.com/en/account-and-privacy/deleting-an-account' },
-  { name: 'Threads', cat: 'Social', url: 'https://www.threads.net/@{}', deleteUrl: 'https://help.instagram.com/1286234608980275' },
-  { name: 'LinkedIn', cat: 'Professional', url: 'https://www.linkedin.com/in/{}', deleteUrl: 'https://www.linkedin.com/mypreferences/d/close-account' },
-  { name: 'Pinterest', cat: 'Social', url: 'https://www.pinterest.com/{}/', deleteUrl: 'https://www.pinterest.com/settings/account-settings' },
-  { name: 'Spotify', cat: 'Music', url: 'https://open.spotify.com/user/{}', deleteUrl: 'https://support.spotify.com/article/close-account/' },
   { name: 'Reddit', cat: 'Social', url: 'https://www.reddit.com/user/{}', deleteUrl: 'https://www.reddit.com/settings/account' },
+  { name: 'Spotify', cat: 'Music', url: 'https://open.spotify.com/user/{}', deleteUrl: 'https://support.spotify.com/article/close-account/' },
   { name: 'Cash App', cat: 'Payments', url: 'https://cash.app/${}', deleteUrl: 'https://cash.app/help/us/en-us/3127-close-your-account' },
-  { name: 'Venmo', cat: 'Payments', url: 'https://account.venmo.com/u/{}', deleteUrl: 'https://help.venmo.com/hc/en-us/articles/210413717' },
   { name: 'Behance', cat: 'Art', url: 'https://www.behance.net/{}', deleteUrl: 'https://www.behance.net/account/settings' },
-  { name: 'Kaggle', cat: 'Developer', url: 'https://www.kaggle.com/{}', deleteUrl: 'https://www.kaggle.com/settings' },
 ];
 
 module.exports = { SITES, MANUAL_SITES, enc };

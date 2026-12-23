@@ -3,13 +3,11 @@
 
 const { searchEntity } = require('./search');
 const { usernameRarity } = require('./username');
-const { nameTokens } = require('../extract');
+const { splitName } = require('../extract');
 
 function permutations(name) {
-  const t = nameTokens(name);
-  if (t.length < 2) return t.length ? [t[0]] : [];
-  const first = t[0];
-  const last = t[t.length - 1];
+  const { first, last } = splitName(name);
+  if (!last) return first ? [first] : [];
   return [...new Set([`${first}${last}`, `${first}.${last}`, `${first}_${last}`, `${first[0]}${last}`, `${first}${last[0]}`, `${last}${first}`, `${first}-${last}`])];
 }
 
@@ -21,7 +19,7 @@ async function run(entity, ctx) {
   // Only the seed name's top guesses get scanned; matches start with low
   // confidence and need corroboration (same name / location on the profile).
   if (entity.depth === 0 && ctx.opts.scanNamePermutations) {
-    for (const u of perms.slice(0, ctx.opts.namePermutationScans || 2)) {
+    for (const u of perms.slice(0, ctx.opts.namePermutationScans || 3)) {
       ctx.addEntity('username', u, { from: entity, relation: 'name-based guess', confidence: 20 + usernameRarity(u) * 25, forcePivot: true });
     }
   }

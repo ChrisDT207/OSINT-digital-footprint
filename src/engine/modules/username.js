@@ -13,10 +13,12 @@ const SHERLOCK_URL = 'https://raw.githubusercontent.com/sherlock-project/sherloc
 // Convert Sherlock's data.json format into our rule format.
 function fromSherlock(data, { includeNsfw = false } = {}) {
   const known = new Set(SITES.map((s) => s.name.toLowerCase()));
+  const hostOf = (u) => String(u).replace(/^https?:\/\/(?:www\.)?/, '').split('/')[0].toLowerCase();
+  const knownHosts = new Set([...SITES.map((s) => hostOf(s.url)), 'twitter.com', 'threads.net']);
   const out = [];
   for (const [name, d] of Object.entries(data || {})) {
     if (!d || typeof d !== 'object' || !d.url || name.startsWith('$')) continue;
-    if (known.has(name.toLowerCase())) continue;
+    if (known.has(name.toLowerCase()) || knownHosts.has(hostOf(d.url))) continue;
     if (d.isNSFW && !includeNsfw) continue;
     if (d.request_payload || (d.request_method && d.request_method !== 'GET' && d.request_method !== 'HEAD')) continue;
     let regex;
@@ -96,6 +98,15 @@ async function controlPasses(site, ctx) {
   return ctx.controlCache.get(site.name);
 }
 
+// Positive control: if even a famous account looks missing, the site is hiding
+// profiles from us right now and "not found" means nothing.
+async function siteAnswers(site, ctx) {
+  ctx.positiveCache = ctx.positiveCache || new Map();
+  if (!ctx.positiveCache.has(site.name))
+    ctx.positiveCache.set(site.name, checkSite(site, site.claimed, { signal: ctx.signal, timeout: ctx.opts.timeout }).then((r) => r.state === 'found'));
+  return ctx.positiveCache.get(site.name);
+}
+
 /**
  * Scan one username entity across all sites.
  * Calls ctx.addAccount for each verified hit.
@@ -109,6 +120,7 @@ async function scanUsername(entity, ctx) {
 
   const summary = { username, checked: 0, found: 0, errors: [], discarded: [], rarity };
   ctx.progress.add(sites.length);
+  let threads = null;
 
   await Promise.all(
     sites.map(async (site) => {
@@ -118,6 +130,10 @@ async function scanUsername(entity, ctx) {
         summary.checked++;
         if (r.state === 'error') {
           summary.errors.push({ site: site.name, url: r.url, reason: r.reason });
+          return;
+        }
+        if (r.state === 'missing' && site.check === 'og' && !(await siteAnswers(site, ctx))) {
+          summary.errors.push({ site: site.name, url: r.url, reason: 'site is hiding profiles from automated checks right now' });
           return;
         }
         if (r.state !== 'found') return;
@@ -140,7 +156,7 @@ async function scanUsername(entity, ctx) {
 
         const profile = await extractProfile(site, username, r, ctx);
         summary.found++;
-        ctx.addAccount({
+        const acc = ctx.addAccount({
           site: site.name,
           cat: site.cat,
           url: r.url,
@@ -153,16 +169,23 @@ async function scanUsername(entity, ctx) {
           rarity,
           evidence,
         });
+        if (site.name === 'Threads') threads = acc;
       } finally {
         ctx.progress.tick();
       }
     })
   );
 
+  // A Threads profile always belongs to the Instagram account with the same
+  // handle, so it confirms Instagram even when that check was blocked.
+  if (threads && summary.errors.some((e) => e.site === 'Instagram'))
+    ctx.addAccount({ site: 'Instagram', url: `https://www.instagram.com/${username}/`, username, via: { id: threads.id, site: 'Threads', depth: entity.depth, confidence: threads.confidence }, method: 'linked', verified: true });
+
   // Web search for the seed username (and strongly confirmed ones).
   if (ctx.opts.webSearch && (entity.depth === 0 || entity.confidence >= 90) && !ctx.signal.aborted) {
     const { searchEntity } = require('./search');
     const queries = [`"${username}"`];
+    if (ctx.opts.mode !== 'safety') queries.push(`"${username}" (instagram OR facebook OR tiktok OR linkedin)`);
     if (ctx.opts.mode === 'safety') queries.push(`"${username}" (scam OR scammer OR fraud OR fake)`);
     await searchEntity(entity, queries, [username], ctx);
   }
