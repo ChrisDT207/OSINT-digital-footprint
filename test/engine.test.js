@@ -122,3 +122,46 @@ test('Steam join dates without a year are recent, not decades old', () => {
   assert.equal(joinDate('30 December', now), '2025-12-30T00:00:00.000Z');
   assert.equal(joinDate('January 22, 2015', now), '2015-01-22T00:00:00.000Z');
 });
+
+test('YouTube channels are matched by name and their links are read', () => {
+  const { parseSearch, parseAbout } = require('../src/engine/modules/youtube');
+  const page = (o) => `<script>var ytInitialData = ${JSON.stringify(o)};</script>`;
+  const channel = (title, base, n) => ({ channelRenderer: { channelId: 'UC' + String(n).repeat(22), title: { simpleText: title }, navigationEndpoint: { browseEndpoint: { canonicalBaseUrl: base } } } });
+  const hits = parseSearch(page({ a: [channel('Some Name', '/@other_handle', 1), channel('Some Name Fans', '/@fans', 2)] }), 'somename');
+  assert.deepEqual(hits.map((h) => h.url), ['https://www.youtube.com/@other_handle']);
+  const p = parseAbout(page({
+    metadata: { channelMetadataRenderer: { title: 'Some Name', description: 'hi', externalId: 'UC1' } },
+    x: { aboutChannelViewModel: { country: 'South Africa', joinedDateText: { content: 'Joined Mar 21, 2008' } } },
+    y: [{ channelExternalLinkViewModel: { link: { urlEndpoint: { url: 'https://www.youtube.com/redirect?q=https%3A%2F%2Ftwitter.com%2Fsome_name' } } } }],
+  }));
+  assert.deepEqual(p.links, ['https://twitter.com/some_name']);
+  assert.equal(p.created, '2008-03-21T00:00:00.000Z');
+  assert.equal(parseAbout('<html></html>'), null);
+});
+
+test('mailto buttons become emails, not websites', () => {
+  const { cleanProfile } = require('../src/engine/modules/profiles');
+  const p = cleanProfile({ links: ['mailto:jane.doe@gmail.com?subject=hi', 'https://jane.example'] });
+  assert.deepEqual(p.emails, ['jane.doe@gmail.com']);
+  assert.deepEqual(p.links, ['https://jane.example']);
+});
+
+test('emails are not glued to the next word', () => {
+  const { extractEmails } = require('../src/engine/extract');
+  assert.deepEqual(extractEmails('business@Example1.comNYC and jane@site.co.zaFollow'), ['business@example1.com', 'jane@site.co.za']);
+  assert.deepEqual(extractEmails('jane@site.community'), ['jane@site.community']);
+});
+
+test('finishing a scan twice does not repeat signals', () => {
+  const { Investigation } = require('../src/engine/correlator');
+  const inv = new Investigation({ type: 'username', value: 'demo_user' }, { mode: 'safety', webSearch: false });
+  const seed = inv.addEntity('username', 'demo_user');
+  inv.finalize();
+  assert.ok(inv.signals.some((s) => /thin online footprint/.test(s.title)));
+  for (const site of ['GitHub', 'GitLab', 'Steam', 'Twitch', 'Xbox', 'npm'])
+    inv.addAccount({ site, url: 'https://example.com', username: 'demo_user', via: seed, method: 'email', evidence: [], profile: {} });
+  inv.finalize();
+  assert.ok(!inv.signals.some((s) => /thin online footprint/.test(s.title)));
+  assert.equal(inv.signals.filter((s) => /accounts tied to this identity/.test(s.title)).length, 1);
+  clearTimeout(inv._emitTimer);
+});

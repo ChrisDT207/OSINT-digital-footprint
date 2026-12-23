@@ -224,6 +224,7 @@ function viewOverview() {
       <div class="card">
         <h2>Cross-referenced identity ${done ? '' : html`<span class="chip">live</span>`}</h2>
         ${identityBlock(identity)}
+        ${publicEmails(snap, done)}
       </div>
       <div class="card">
         <h2>Top signals <a class="small" data-nav="signals" style="margin-left:auto;text-transform:none;letter-spacing:0">See all</a></h2>
@@ -334,6 +335,20 @@ function identityBlock(id) {
       )}</ul></div>`
     )}</div>
     ${id.oldest ? html`<div class="small muted" style="margin-top:12px">Oldest account: ${id.oldest.site}, ${fmtDate(id.oldest.date)} (${ago(id.oldest.date)})</div>` : ''}`;
+}
+
+// Emails the scan found in public, and what to do when there are none.
+function publicEmails(snap, done) {
+  const given = new Set([snap.seed, ...(snap.opts.extras || [])].map((s) => String(s.value).toLowerCase()));
+  const emails = snap.entities.filter((e) => e.type === 'email' && e.confidence >= 50 && !given.has(e.value.toLowerCase()));
+  const hidden = snap.accounts.filter((a) => a.confidence >= 35 && a.profile && a.profile.hiddenEmail);
+  if (!done && !emails.length) return '';
+  const hasEmail = Object.keys(snap.intel.email).length > 0;
+  return html`<div style="margin-top:14px"><div class="small muted" style="margin-bottom:4px">Public emails</div>
+    ${emails.slice(0, 6).map((e) => html`<div class="conn"><span class="pill">${e.value}</span><span class="small muted">${(e.sources[0] || {}).relation} · ${e.confidence}%</span></div>`)}
+    ${!emails.length ? html`<div class="small">None published on the accounts found.${hasEmail ? '' : snap.opts.mode === 'safety' ? ' If they gave you an email, add it under “Also theirs” to check it.' : ' That is good for your privacy. Add your email under “Also mine” to check it for breaches and linked accounts.'}</div>` : ''}
+    ${hidden.slice(0, 3).map((a) => html`<div class="small muted" style="margin-top:4px">${a.site} (${a.username}) offers a contact email to signed-in visitors. <a data-url="${a.url}/about">Open the channel</a></div>`)}
+  </div>`;
 }
 
 function exportButtons(snap) {
@@ -464,6 +479,7 @@ function renderDrawer() {
     ['Joined', p.created ? `${fmtDate(p.created)} (${ago(p.created)})` : null],
     ['Website', p.website ? ext(p.website, p.website) : null],
     ['Emails', p.emails && p.emails.length ? p.emails.join(', ') : null],
+    ['Contact email', p.hiddenEmail ? 'Shown on YouTube to signed-in visitors (channel description, “more info”)' : null],
     ['Account ID', p.platformId],
     ['Status', p.flags ? [p.flags.tradeBanned && 'trade-banned', p.flags.vacBanned && 'VAC ban', p.flags.limited && 'limited account', p.flags.private && 'private profile'].filter(Boolean).join(', ') : null],
     ['Stats', p.stats ? Object.entries(p.stats).filter(([, v]) => v != null).map(([k, v]) => `${v} ${k}`).join(' · ') : null],

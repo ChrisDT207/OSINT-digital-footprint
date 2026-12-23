@@ -24,6 +24,9 @@ async function run(entity, ctx) {
     }
   }
 
+  // Channels made with a Google account usually start out with its full name
+  if (entity.depth === 0) await require('./youtube').searchChannels(entity, { errors: [], rarity: 0.4 }, ctx).catch((e) => ctx.log(`YouTube search failed: ${e.message}`, 'warn'));
+
   if (ctx.opts.webSearch && entity.confidence >= 80) {
     const queries = [`"${name}"${ctx.opts.context ? ' ' + ctx.opts.context : ''}`];
     if (ctx.opts.mode === 'safety') queries.push(`"${name}" (scam OR scammer OR fraud)`);

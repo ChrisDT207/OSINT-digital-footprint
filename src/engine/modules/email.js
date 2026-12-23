@@ -31,7 +31,7 @@ const DISPOSABLE = new Set(
 // Relays/aliases: privacy-preserving, not necessarily suspicious.
 const RELAYS = new Set('privaterelay.appleid.com duck.com simplelogin.com simplelogin.co anonaddy.com anonaddy.me addy.io 33mail.com firefox.relay.mozilla.com mozmail.com'.split(' '));
 
-const GENERIC_LOCAL = new Set('info admin contact hello support sales office mail team help billing noreply no-reply webmaster postmaster hr jobs careers me'.split(' '));
+const GENERIC_LOCAL = new Set('info admin contact hello support sales office mail team help billing noreply no-reply webmaster postmaster hr jobs careers me business podcast press media booking bookings collab collabs enquiries inquiries'.split(' '));
 
 function md5(s) {
   return crypto.createHash('md5').update(s).digest('hex');

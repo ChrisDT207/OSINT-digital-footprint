@@ -40,7 +40,7 @@ const DEFAULTS = {
   maxDomains: 4,
   maxNames: 3,
   webSearch: true,
-  maxSearchQueries: 8,
+  maxSearchQueries: 10,
   extendedSites: false,
   includeNsfw: false,
   scanNamePermutations: true,
@@ -503,6 +503,8 @@ class Investigation extends EventEmitter {
     scoring.crossReference(this);
     this.identity = scoring.identityProfile(this);
     this.connections = scoring.connections(this);
+    // finalize() can run twice per scan; replace the first round's conclusions
+    this.signals = this.signals.filter((s) => s.source !== 'cross-reference');
     for (const s of scoring.globalSignals(this)) this.addSignal({ ...s, source: 'cross-reference' });
     this.exposure = scoring.exposureScore(this);
     this.trust = this.opts.mode === 'safety' ? scoring.trustAssessment(this.signals) : null;

@@ -94,7 +94,9 @@ const URL_RE = /https?:\/\/[^\s"'<>()\[\]{}]+/g;
 
 function extractEmails(text) {
   const out = new Set();
-  for (const m of String(text || '').matchAll(EMAIL_RE)) {
+  // Page text often runs into the next word: "jane@example.comFollow me"
+  const spaced = String(text || '').replace(/(@[A-Za-z0-9.-]+\.(?:com|net|org|co\.[a-z]{2}))(?=[A-Z][A-Za-z])/g, '$1 ');
+  for (const m of spaced.matchAll(EMAIL_RE)) {
     const e = m[0].replace(/\.+$/, '').toLowerCase();
     if (/\.(png|jpe?g|gif|webp|svg|css|js)$/i.test(e)) continue;
     if (/^(noreply|no-reply|donotreply|example|user|name|email)@/.test(e)) continue;

@@ -5,7 +5,7 @@
 
 const cheerio = require('cheerio');
 const { request, sleep } = require('../http');
-const { parseProfileUrl, domainOf } = require('../extract');
+const { parseProfileUrl, domainOf, extractEmails } = require('../extract');
 const { cleanTitle } = require('./profiles');
 const { BROKER_DOMAINS } = require('./brokers');
 
@@ -205,6 +205,10 @@ async function searchEntity(entity, queries, terms, ctx) {
     for (const raw of results) {
       const r = classify(raw, terms);
       ctx.addMention({ ...r, query, entityId: entity.id });
+      // Your own address published next to your name or handle
+      if (ctx.opts.mode === 'audit' && r.mentionsTerm && r.kind !== 'broker')
+        for (const e of extractEmails(`${r.title} ${r.snippet}`).filter((x) => ctx.isRelated(x.split('@')[0])).slice(0, 2))
+          ctx.addEntity('email', e, { from: entity, relation: `published on ${r.domain}`, confidence: entity.confidence * 0.6 });
 
       // A profile link in results only counts if the result is actually about
       // the seed (its text mentions it) or the handle matches the identity.

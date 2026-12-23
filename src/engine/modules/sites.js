@@ -164,7 +164,7 @@ const SITES = [
     deleteUrl: 'https://buymeacoffee.com/settings' },
   { name: 'Twitch', cat: 'Video', url: 'https://www.twitch.tv/{}', check: 'message', present: ['"isLiveBroadcast"', 'og:video', 'twitch.tv/{}"'], claimed: 'ninja',
     deleteUrl: 'https://www.twitch.tv/user/delete-account' },
-  { name: 'YouTube', cat: 'Video', url: 'https://www.youtube.com/@{}', check: 'status', claimed: 'mkbhd', extract: 'og',
+  { name: 'YouTube', cat: 'Video', url: 'https://www.youtube.com/@{}', probe: 'https://www.youtube.com/@{}/about', maxBytes: 6_000_000, check: 'status', claimed: 'mkbhd', extract: 'youtube',
     deleteUrl: 'https://myaccount.google.com/delete-services-or-account' },
   { name: 'Vimeo', cat: 'Video', url: 'https://vimeo.com/{}', check: 'status', claimed: 'blakewhitman', extract: 'og',
     deleteUrl: 'https://vimeo.com/settings/account/general' },

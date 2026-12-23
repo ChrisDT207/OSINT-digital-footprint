@@ -47,6 +47,7 @@ A shared username alone is never enough. Personal Facebook profiles are often hi
 If someone is `name_a` on Discord and `name_b` on Steam, the scan connects them when something public does:
 
 - Steam's player search is checked by **display name**, not only by profile URL, and Steam display names and past names become new leads
+- YouTube channels are also searched by **channel name**, and the links and email on a channel's About page are followed
 - handles written in a bio ("Discord: name_a") are followed
 - matching photos, names or links tie the accounts together
 

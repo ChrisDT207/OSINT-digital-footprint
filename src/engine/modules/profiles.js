@@ -19,6 +19,12 @@ function clean(p) {
     if (v == null || v === '' || (Array.isArray(v) && !v.length)) continue;
     out[k] = typeof v === 'string' ? v.trim().slice(0, 600) : v;
   }
+  // "mailto:" buttons on link pages are emails, not websites
+  const mails = (out.links || []).filter((l) => /^mailto:/i.test(l));
+  if (mails.length) {
+    out.links = out.links.filter((l) => !mails.includes(l));
+    out.emails = [...new Set([...(out.emails || []), ...mails.flatMap((m) => extractEmails(m.slice(7)))])];
+  }
   // links/emails that appear in the bio are pivots too
   if (out.bio) {
     out.links = [...new Set([...(out.links || []), ...extractUrls(out.bio)])];
@@ -266,6 +272,10 @@ const EXTRACTORS = {
     const o = og(html);
     return clean({ name: cleanTitle(name || o.title, 'Linktree', username), bio: bio || o.description, avatar: o.image, links });
   },
+  async youtube({ res }) {
+    const p = require('./youtube').parseAbout(res.text);
+    return p ? clean(p) : EXTRACTORS.og({ res, site: { name: 'YouTube' }, username: '' });
+  },
   async steam({ res }, ctx) {
     const p = await require('./steam').steamProfile(res.url, ctx);
     return p ? cleanSteam(p) : {};
@@ -307,4 +317,4 @@ async function extractProfile(site, username, res, ctx) {
   }
 }
 
-module.exports = { extractProfile, cleanSteam, gravatarProfile, og, iso, clean, cleanTitle };
+module.exports = { extractProfile, cleanProfile: clean, cleanSteam, gravatarProfile, og, iso, clean, cleanTitle };

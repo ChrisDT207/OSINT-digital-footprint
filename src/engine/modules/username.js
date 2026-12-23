@@ -176,7 +176,11 @@ async function scanUsername(entity, ctx) {
     })
   );
 
-  if (!ctx.signal.aborted) await require('./steam').searchPlayers(entity, summary, rarity, ctx).catch((e) => ctx.log(`Steam search failed: ${e.message}`, 'warn'));
+  if (!ctx.signal.aborted)
+    await Promise.all([
+      require('./steam').searchPlayers(entity, summary, rarity, ctx).catch((e) => ctx.log(`Steam search failed: ${e.message}`, 'warn')),
+      require('./youtube').searchChannels(entity, { errors: summary.errors, rarity }, ctx).catch((e) => ctx.log(`YouTube search failed: ${e.message}`, 'warn')),
+    ]);
 
   // A Threads profile always belongs to the Instagram account with the same
   // handle, so it confirms Instagram even when that check was blocked.
@@ -189,6 +193,8 @@ async function scanUsername(entity, ctx) {
     const queries = [`"${username}"`];
     queries.push(`"${username}" (steam OR discord OR twitch OR xbox OR "epic games")`);
     if (ctx.opts.mode !== 'safety') queries.push(`"${username}" (instagram OR facebook OR tiktok OR linkedin)`);
+    // Your own footprint: is your address posted next to your username?
+    if (ctx.opts.mode === 'audit') queries.push(`"${username}" ("@gmail.com" OR "@outlook.com" OR "@icloud.com")`);
     if (ctx.opts.mode === 'safety') queries.push(`"${username}" (scam OR scammer OR fraud OR fake)`);
     await searchEntity(entity, queries, [username], ctx);
   }

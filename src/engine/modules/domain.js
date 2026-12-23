@@ -7,7 +7,7 @@ const { request, getJson } = require('../http');
 const { parseProfileUrl, extractEmails } = require('../extract');
 
 // Big platforms are never "someone's personal domain".
-const PLATFORM_DOMAINS = /(^|\.)(google|youtube|facebook|instagram|twitter|x|linkedin|github|gitlab|reddit|tiktok|medium|substack|tumblr|wordpress|blogspot|wix|squarespace|linktr|about|gravatar|keybase|t|discord|twitch|apple|microsoft|amazon|yahoo|outlook|bit|tinyurl|carrd|notion|patreon|ko-fi|buymeacoffee|spotify|soundcloud|stitcher|overcast|iheart|tunein|castbox|community|threads|pinterest|snapchat|whatsapp|telegram|wa|beacons|vimeo|etsy|ebay|paypal|bandcamp)\.[a-z.]+$/i;
+const PLATFORM_DOMAINS = /(^|\.)(google|youtube|facebook|instagram|twitter|x|linkedin|github|gitlab|reddit|tiktok|medium|substack|tumblr|wordpress|blogspot|wix|squarespace|linktr|about|gravatar|keybase|t|discord|twitch|apple|microsoft|amazon|yahoo|outlook|bit|tinyurl|carrd|notion|patreon|ko-fi|buymeacoffee|spotify|soundcloud|stitcher|overcast|iheart|tunein|castbox|community|threads|pinterest|snapchat|whatsapp|telegram|wa|beacons|vimeo|etsy|ebay|amzn|paypal|bandcamp)\.[a-z.]+$/i;
 
 function vcardName(entity) {
   const v = entity && entity.vcardArray && entity.vcardArray[1];
